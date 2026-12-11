@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 use url::Url;
 use uuid::Uuid;
 
+pub(crate) const MAX_IMPORT_BYTES: usize = 2 * 1024 * 1024;
+
 #[derive(Debug, thiserror::Error, PartialEq)]
 #[error("Строка {line}: {reason}")]
 pub struct ImportError {
@@ -17,7 +19,7 @@ pub struct ImportError {
 
 pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
     let fail = |reason| ImportError { line: 0, reason };
-    if input.len() > 2 * 1024 * 1024 {
+    if input.len() > MAX_IMPORT_BYTES {
         return Err(fail("Список больше 2 МБ"));
     }
     let input = input.trim().trim_start_matches('\u{feff}').trim();

@@ -1,13 +1,13 @@
 {
   "generator": "cargo-about 0.9.3",
   "inputs": {
-    "Cargo.lock": "8ef3712573f3452405291237ee6cd29ee0c7f7286b418ccfb19cb0377a6fbc38",
-    "package-lock.json": "62ed07681109dfaa5bced0954d6c464abb67e6b3675747e91e8ccd98a0a29a0d",
+    "Cargo.lock": "a43d5205351969dbe14f9cb4b477e5e2758f78b7ddc67f13ad7eb8c413d1413f",
+    "package-lock.json": "9c5919db9d518e7a32fc049e4d7ff877347b3d6fbeff1740231560b2b1975753",
     "about.toml": "8a0a4180ee326c6c7115decc89df4a41f370cee09d3818d2963269bcd2f790bf",
     "packaging/licenses.hbs": "0a12954318f78c424f9a99155d5206ac6c6ad9a79f3c3d09d6b1c2697ecd31f1"
   },
   "outputs": {
-    "licenses/Rust-dependencies.html": "ad810b9f56afef07a9b9c527ce2a97154b8df018e50cc7b3885f090e9cb8dec9",
+    "licenses/Rust-dependencies.html": "f36f569749a776a122499b3ca0deeceb50cc3fd2b916e03e4c97814896c3cef4",
     "licenses/tauri-api-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
   },
   "javascript": {

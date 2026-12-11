@@ -1,4 +1,12 @@
-# Status — 2026-11-17
+# Status
+
+## 0.3.7 engine JSON import
+
+Add server now recognizes sing-box and Xray JSON with DNS or routing sections
+as a server import. Mixed engine/Clash documents are rejected; real Clash
+policies still require the policy preview. Tests cover both import paths and
+the usual 2 MiB limit for engine documents. This change does not add support
+for a specific provider or change system routing.
 
 ## 0.3.6 Clash policy integration
 

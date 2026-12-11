@@ -141,11 +141,25 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
         .spawn_config(Engine::Xray, &server, false)
         .await
         .unwrap();
-    let profile = moth_core::import_links(&format!(
+    // The same server can arrive as an Android/provider Xray JSON export.
+    // Exercise the real preview classifier, extraction, and actual engine path.
+    let link = moth_core::import_links(&format!(
         "vless://{id}@127.0.0.1:{port}?security=none&type=tcp"
     ))
     .unwrap()
     .remove(0);
+    let imported = serde_json::json!({
+        "dns": {"servers": ["localhost"]},
+        "routing": {"rules": []},
+        "outbounds": [{"protocol": "vless", "settings": {"vnext": [{
+            "address": "127.0.0.1", "port": port, "users": [{"id": id.to_string(), "encryption": "none"}]
+        }]}}]
+    }).to_string();
+    assert!(moth_core::inspect_clash_policy(&imported)
+        .unwrap()
+        .is_none());
+    let profile = moth_core::import_links(&imported).unwrap().remove(0);
+    assert!(profile.same_server(&link));
     let url = format!("http://127.0.0.1:{endpoint_port}/generate_204");
     let response = engines().probe_url(&profile, &url).await.unwrap();
     assert_eq!(response.profile_id, profile.id);

@@ -3,10 +3,11 @@
 Windows-first desktop companion to [Moth for Android](https://github.com/Bu11t0N/Moth).
 Rust domain/platform layers and a Tauri 2 + TypeScript interface for Windows x64 and Ubuntu 24.04 x64.
 
-**0.3.6** adds preview and execution of supported Clash/Mihomo policies.
-See [Clash profiles and limitations](docs/CLASH.md) and the
-[0.3.6 release packages](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.6).
-The previous release is [0.3.5](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.5).
+**0.3.7** fixes Add server for sing-box and Xray JSON containing DNS or routing
+settings. It imports the supported server entries; it does not apply the DNS
+or routing settings from those files. Clash profiles still open a separate
+[policy preview](docs/CLASH.md). [Download packages](https://github.com/Bu11t0N/Moth-Desktop/releases).
+The previous release is [0.3.6](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.6).
 
 ## Implemented
 
@@ -31,8 +32,10 @@ The previous release is [0.3.5](https://github.com/Bu11t0N/Moth-Desktop/releases
 - Native tray/single instance, separate ordinary-user login startup, staged
   Windows NSIS/ZIP and Ubuntu Debian installation, signed in-app updates.
 
-New features require the coordinated 0.3.5 service. IPC v2 default connection
-commands remain compatible with older services; they cannot enable new features.
+On Windows, install the complete 0.3.7 setup package (GUI, service and pinned
+engines), not the desktop executable alone. Clash policies require service
+0.3.6 or later. Basic IPC v2 connection commands remain compatible with
+older services; that does not enable newer policy features.
 No full Android/Clash/Mihomo/provider equivalence or universal power-loss/boot
 guarantee is claimed. Proxy mode serves configured applications only. External
 OS edits are preserved; check/restore the OS proxy after a crash before removal.

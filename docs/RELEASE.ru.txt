@@ -1,9 +1,9 @@
-Moth Desktop 0.3.6
+Moth Desktop 0.3.7
 
-Preview Clash/Mihomo YAML from a file or a saved subscription before choosing full-policy import or importing compatible standalone nodes. The preview lists the policy sections and flags incompatible fields. A failed refresh leaves the previously validated profile in place. A refreshed profile takes effect at the next connection.
+Если в конфигурации sing-box или Xray были разделы DNS или правила маршрутизации, «Добавить сервер» могло по ошибке открыть окно Clash и не дать сохранить сервер. Теперь из таких JSON-файлов импортируются поддерживаемые серверы. DNS и правила из файла не переносятся. Политики Clash по-прежнему открываются для предварительного просмотра; если в одном документе смешаны форматы, импорт останавливается без изменений.
 
-The separate pinned Mihomo 1.19.33 worker evaluates named nodes, select/url-test/fallback groups, dialer-proxy chains, validated HTTPS and inline providers, ordered rules, RULE-SET, GEOIP and GEOSITE. Supported numeric bootstrap, HTTPS DNS, selected DNS policies and fake-IP are available. The owner can inspect active groups and choose an exit in a select group. The worker's private listeners and controller are managed by Moth.
+На Windows x64 установите Moth-0.3.7-windows-x64-setup.exe: в пакет входят приложение, служба и сетевые ядра. Для Ubuntu 24.04 x64 есть пакет .deb. Подпись встроенного обновления не является подписью Windows Authenticode.
 
-Moth supports Clash policy profiles with its TUN and authenticated proxy modes. Moth settings control MTU, IPv6, app splitting and local rule priority in TUN. The persistent kill switch cannot be combined with a dynamic Clash policy and remains in effect until the user explicitly releases it. A possible DIRECT exit blocks private native downloads during the policy session, including VPN-only refresh.
+Add server now accepts supported sing-box and Xray server entries from JSON files that also contain DNS settings or routing rules. Previously these files could open the Clash dialog and fail to import. Only server entries are imported, not DNS settings or rules. Clash policies still have a separate preview; mixed engine/Clash documents are rejected without changing the library.
 
-Supported packages are Windows x64 and Ubuntu 24.04 x64. Install the complete 0.3.6 package to use the policy service. Existing Xray and sing-box profiles, protected storage and update trust remain compatible. Legacy relay, MRS, local provider files, external controllers, arbitrary listeners, scripts and unrecognized options are rejected. Profile size and supported formats are documented in docs/CLASH.md. No universal Koala or paid-provider compatibility is claimed. Windows updater signatures are distinct from Authenticode.
+On Windows x64 use Moth-0.3.7-windows-x64-setup.exe for the app, service and engines. A .deb is available for Ubuntu 24.04 x64. The in-app update signature is distinct from Windows Authenticode.

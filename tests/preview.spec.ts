@@ -64,6 +64,7 @@ test("native adapter renders untrusted summaries as text and manages selected se
     let profiles: object[] = [];
     w.__TAURI_INTERNALS__ = {
       invoke: async (cmd: string) => {
+        if (cmd === "preview_clash") return null;
         if (cmd === "import_servers")
           profiles = [
             {

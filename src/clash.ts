@@ -21,10 +21,6 @@ const escape = (value: string) => value.replace(/[&<>"']/g, char => ({
 })[char]!);
 const previews = new WeakMap<HTMLDialogElement, Preview>();
 
-export function looksLikeClash(text: string): boolean {
-  return /(?:^|\n)\s*["']?(?:proxies|proxy-groups|proxy-providers|rule-providers|dns|rules)["']?\s*:/m.test(text)
-    || (/^\s*\{/.test(text) && /"(?:proxies|proxy-groups|proxy-providers|rule-providers|dns|rules)"\s*:/.test(text));
-}
 export function clashDialog(): string {
   return `<dialog id="clash-preview" aria-labelledby="clash-preview-title">
     <div class="dialog-heading"><h2 id="clash-preview-title">${t("Предпросмотр Clash", "Clash import preview")}</h2>
@@ -41,11 +37,11 @@ export function clashDialog(): string {
 function list(title: string, lines: string[]): string {
   return `<details><summary>${title} (${lines.length})</summary><ol>${lines.map(line => `<li>${escape(line)}</li>`).join("")}</ol></details>`;
 }
-export async function openClashPreview(
+export async function tryOpenClashPreview(
   root: HTMLElement, input: {text?: string; subscription?: string}, previous?: HTMLDialogElement,
-): Promise<void> {
+): Promise<boolean> {
   const preview = await invoke<Preview | null>("preview_clash", input);
-  if (!preview) throw new Error(t("Документ Clash не найден", "No Clash document found"));
+  if (!preview) return false;
   const dialog = root.querySelector<HTMLDialogElement>("#clash-preview")!;
   const s = preview.summary;
   dialog.querySelector<HTMLElement>("[data-clash-summary]")!.innerHTML = `
@@ -66,6 +62,13 @@ export async function openClashPreview(
   previews.set(dialog, preview);
   previous?.close();
   dialog.showModal();
+  return true;
+}
+
+async function openClashPreview(root: HTMLElement, input: {text?: string; subscription?: string}) {
+  if (!await tryOpenClashPreview(root, input)) {
+    throw new Error(t("Документ Clash не найден", "No Clash document found"));
+  }
 }
 
 export function clashPanel(state: Snapshot, active: boolean, owned: boolean): string {

@@ -988,19 +988,51 @@ fn inspect(root: Value) -> PolicyInspection {
     }
 }
 
+/// A full Xray/sing-box document can also have DNS and nested routing rules.
+/// A single outbound uses a protocol/type discriminator. Never silently import
+/// one half of a document that also declares a Clash policy at the same level.
+pub(crate) fn engine_document(value: &Value) -> Result<bool, &'static str> {
+    let engine = ["outbounds", "protocol", "type"]
+        .iter()
+        .any(|key| value.get(*key).is_some());
+    if engine && (value.get("proxies").is_some() || has_exclusive_policy_fields(value)) {
+        return Err("Mixed Clash and engine configuration; import one format at a time");
+    }
+    Ok(engine)
+}
+
 /// None allows the ordinary link/JSON parser. A malformed Clash document
 /// returns an error instead of falling back to node extraction.
 pub fn inspect_clash_policy(input: &str) -> Result<Option<PolicyInspection>, &'static str> {
+    if input.len() > crate::import::MAX_IMPORT_BYTES {
+        return Err("Import exceeds 2 MiB");
+    }
     let input = input.trim().trim_start_matches('\u{feff}').trim();
-    let likely = input.lines().any(|line| {
-        line.split_once(':').is_some_and(|(k, _)| {
-            let k = k.trim().trim_matches(['"', '\'']);
-            SECTIONS.contains(&k)
-        })
-    }) || (input.starts_with('{')
-        && SECTIONS.iter().any(|s| input.contains(&format!("\"{s}\""))));
-    if !likely {
-        return Ok(None);
+    // Classify JSON by its top-level structure before invoking the stricter,
+    // smaller YAML policy parser. Do not infer the dialect from nested keys.
+    let json = if input.starts_with(['{', '[']) {
+        serde_json::from_str::<Value>(input).ok()
+    } else {
+        None
+    };
+    if let Some(value) = json {
+        if engine_document(&value)? || !SECTIONS.iter().any(|section| value.get(*section).is_some())
+        {
+            return Ok(None);
+        }
+    } else {
+        // Fast path for node links/base64. Still parse a malformed policy to
+        // produce an error rather than falling back to node extraction.
+        let likely = input.lines().any(|line| {
+            line.split_once(':').is_some_and(|(k, _)| {
+                let k = k.trim().trim_matches(['"', '\'']);
+                SECTIONS.contains(&k)
+            })
+        }) || (input.starts_with('{')
+            && SECTIONS.iter().any(|s| input.contains(&format!("\"{s}\""))));
+        if !likely {
+            return Ok(None);
+        }
     }
     let root = parse(input)?;
     if !root
@@ -1014,12 +1046,15 @@ pub fn inspect_clash_policy(input: &str) -> Result<Option<PolicyInspection>, &'s
 
 /// Node-only legacy import is safe only when the document has no policy fields.
 pub(crate) fn has_clash_policy(value: &Value) -> bool {
+    value.get("dns").is_some() || has_exclusive_policy_fields(value)
+}
+
+fn has_exclusive_policy_fields(value: &Value) -> bool {
     [
         "proxy-groups",
         "proxy-providers",
         "rule-providers",
         "rules",
-        "dns",
         "tun",
         "sub-rules",
         "script",

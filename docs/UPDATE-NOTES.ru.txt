@@ -1,1 +1,3 @@
-Moth Desktop 0.3.6 adds full-policy preview and import for supported Clash YAML, named proxy groups, providers, rule sets, DNS and dialer-proxy chains via pinned Mihomo. The owner can select a group member while connected. Failed refreshes preserve the last validated profile. Clash policy mode requires the kill switch to be off. The complete 0.3.6 package is required for these features. See the release notes and docs/CLASH.md for supported fields and limitations.
+Исправлен импорт серверов из JSON sing-box и Xray с разделами DNS и маршрутизации. Настройки DNS и маршрутизации из этих файлов не переносятся. Профили Clash по-прежнему требуют отдельного подтверждения.
+
+Add server now recognizes sing-box and Xray JSON with DNS or routing sections. Only supported server entries are imported; Clash policies still require a separate confirmation.

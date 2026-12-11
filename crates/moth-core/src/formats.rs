@@ -93,7 +93,7 @@ fn canonical(mut p: Profile) -> Result<Profile> {
     Ok(parsed)
 }
 pub(crate) fn parse(input: &str) -> Result<Vec<Profile>> {
-    if input.len() > 2 * 1024 * 1024 {
+    if input.len() > crate::import::MAX_IMPORT_BYTES {
         return Err("Документ больше 2 МБ");
     }
     let trimmed = input.trim_start();
@@ -107,11 +107,6 @@ pub(crate) fn parse(input: &str) -> Result<Vec<Profile>> {
         }
         serde_yaml_ng::from_str(input).map_err(|_| "Некорректный Clash YAML")?
     };
-    if crate::clash_policy::has_clash_policy(&root) && root.get("proxies").is_some() {
-        return Err(
-            "Clash policy requires preview. Choose the full profile or import nodes explicitly",
-        );
-    }
     let mut rows = Vec::new();
     documents(&root, &mut rows, 0)?;
     if rows.is_empty() {
@@ -135,6 +130,12 @@ fn documents(v: &Value, out: &mut Vec<Profile>, depth: usize) -> Result<()> {
     if let Some(link) = v.as_str() {
         out.push(crate::import::parse(link)?);
         return Ok(());
+    }
+    crate::clash_policy::engine_document(v)?;
+    if crate::clash_policy::has_clash_policy(v) && v.get("proxies").is_some() {
+        return Err(
+            "Clash policy requires preview. Choose the full profile or import nodes explicitly",
+        );
     }
     if v.get("proxy-providers")
         .is_some_and(|p| p.as_object().is_none_or(|v| !v.is_empty()))

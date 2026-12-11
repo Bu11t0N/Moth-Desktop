@@ -49,7 +49,7 @@ export const native = isTauri();
 export const empty: Snapshot = {
   profiles: [],
   selected: null,
-  version: "0.3.6",
+  version: "0.3.7",
   engines: [],
   capabilities: {
     platform: "browser",

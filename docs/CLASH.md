@@ -14,6 +14,11 @@ or provider replaces its saved copy only after all downloads and validation
 succeed. Connect again to use a refreshed copy. If an update fails, the
 last validated copy remains available.
 
+Pasting a sing-box or Xray JSON configuration in **Add server** imports its
+supported server outbounds, not its DNS settings or routing rules. A JSON
+configuration is not a Clash policy merely because it contains DNS or rules.
+Do not combine Clash policy sections and engine outbounds in the same document.
+
 ## Supported policy
 
 - Named SOCKS5, HTTP, VLESS, VMess AEAD, Trojan, Shadowsocks, Hysteria2,
