@@ -1,7 +1,9 @@
 //! UI-independent Moth domain model. No Tauri, OS calls or network access.
 mod backup;
 mod clash_policy;
+mod client_links;
 pub use clash_policy::*;
+pub use client_links::{parse_client_link, ClientLink, ClientLinkSummary};
 mod history;
 mod proxy;
 pub use history::*;

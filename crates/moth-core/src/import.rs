@@ -33,12 +33,7 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
     }
     let decoded;
     let text = if !input.contains("://") {
-        let compact: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-        let bytes = [STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD]
-            .iter()
-            .find_map(|e| e.decode(&compact).ok())
-            .ok_or_else(|| fail("Ожидается ссылка сервера или Base64-список"))?;
-        decoded = String::from_utf8(bytes).map_err(|_| fail("Список должен быть в UTF-8"))?;
+        decoded = decode_base64(input).map_err(fail)?;
         if decoded.trim_start().starts_with('{')
             || decoded.trim_start().starts_with('[')
             || decoded.contains("proxies:")
@@ -49,6 +44,19 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
     } else {
         input
     };
+    parse_uri_list(text)
+}
+
+pub(crate) fn decode_base64(input: &str) -> Result<String, &'static str> {
+    let compact: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let bytes = [STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD]
+        .iter()
+        .find_map(|e| e.decode(&compact).ok())
+        .ok_or("Ожидается ссылка сервера или Base64-список")?;
+    String::from_utf8(bytes).map_err(|_| "Список должен быть в UTF-8")
+}
+
+pub(crate) fn parse_uri_list(text: &str) -> Result<Vec<Profile>, ImportError> {
     let mut result = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -67,7 +75,10 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
         })?);
     }
     if result.is_empty() {
-        return Err(fail("В списке нет серверов"));
+        return Err(ImportError {
+            line: 0,
+            reason: "В списке нет серверов",
+        });
     }
     Ok(result)
 }
@@ -79,6 +90,15 @@ fn decode(text: &str) -> Result<String, &'static str> {
         .map_err(|_| "Неверная кодировка ссылки")
 }
 
+pub(crate) fn valid_escapes(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.iter().enumerate().all(|(i, b)| {
+        *b != b'%'
+            || (bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
+                && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
+    })
+}
+
 pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     if line.len() > 16384 {
         return Err("Ссылка слишком длинная");
@@ -86,15 +106,8 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     if line.chars().any(char::is_control) {
         return Err("Ссылка содержит управляющие символы");
     }
-    let bytes = line.as_bytes();
-    for (i, byte) in bytes.iter().enumerate() {
-        if *byte == b'%'
-            && (i + 2 >= bytes.len()
-                || !bytes[i + 1].is_ascii_hexdigit()
-                || !bytes[i + 2].is_ascii_hexdigit())
-        {
-            return Err("Некорректное percent-кодирование");
-        }
+    if !valid_escapes(line) {
+        return Err("Некорректное percent-кодирование");
     }
     if ["hy2://", "hysteria2://", "tuic://", "anytls://"]
         .iter()

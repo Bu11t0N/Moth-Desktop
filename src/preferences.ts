@@ -142,6 +142,24 @@ const en: Record<string, string> = {
   "По одной ссылке на строку или Base64-список. Загрузка HTTPS-подписок будет добавлена позже.":
     "One server link per line, a Base64 list, Clash YAML or supported JSON. Use Add subscription for a provider URL.",
   Импортировать: "Import",
+  Предпросмотр: "Preview",
+  "Ссылки Moth, v2rayNG, Happ, Hiddify и sing-box откроются для подтверждения.":
+    "You can review Moth, v2rayNG, Happ, Hiddify and sing-box links before importing.",
+  "Проверьте адрес провайдера:": "Check the provider address:",
+  "После подтверждения Moth сохранит подписку и запросит список серверов.":
+    "Once you confirm, Moth will save the subscription and request its server list.",
+  "Сохранить и обновить": "Save and refresh",
+  "Подтвердите импорт серверов": "Confirm server import",
+  "Проверьте адреса. VPN не подключится автоматически.":
+    "Check the addresses. This does not start the VPN.",
+  "Для ссылки импорта добавьте новую подписку": "Add a new subscription to use an import link",
+  "Некорректная или неподдерживаемая ссылка импорта": "Invalid or unsupported import link",
+  "Параметры не соответствуют предпросмотру": "Options do not match the preview",
+  "Для ссылки импорта нужна HTTPS-подписка без логина и фрагмента":
+    "Import links require HTTPS with no user information or fragment",
+  "Ссылка импорта больше 64 КБ": "Import link exceeds 64 KiB",
+  "Недопустимое название в ссылке импорта": "Invalid name in import link",
+  "Предпросмотр недействителен. Вставьте ссылку заново": "Preview expired. Paste the link again",
   Отмена: "Cancel",
   "Удалить сервер?": "Delete server?",
   "Он исчезнет из локального списка.":

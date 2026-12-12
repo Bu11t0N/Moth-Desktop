@@ -1,5 +1,26 @@
 # Status
 
+## Client import links (development, after 0.3.7)
+
+**Add server** and **Add subscription** can review a pasted Moth, v2rayNG,
+Happ, Hiddify or sing-box import link. The Rust parser accepts one HTTPS source
+or supported server URIs (including a Base64 list), not arbitrary nested configs.
+The 64 KiB wrapper limit does not change ordinary file or subscription limits.
+
+Preview exposes a canonical origin and editable label or a list of endpoints.
+The parsed destination stays in the native process. Confirmation is bound to
+a single-use token valid for five minutes. Cancellation, replacement and expiry
+prevent applying that preview. The original source cannot be replaced in the
+confirmation request. Device data sharing starts off and can only be enabled
+after reviewing the destination. Only a confirmed subscription starts a refresh,
+using its actual new ID and the existing download policy. No automatic VPN
+connection, OS protocol registration, service IPC or storage migration is added.
+
+Rust tests cover parsing, one-use previews, consent and library changes.
+Browser tests exercise both dialogs with a substitute Tauri boundary. Neither
+these tests nor a native build demonstrate Windows WebView2 or a real provider
+account. Verify the signed package separately before distribution.
+
 ## 0.3.7 engine JSON import
 
 Add server now recognizes sing-box and Xray JSON with DNS or routing sections

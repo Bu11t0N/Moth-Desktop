@@ -8,7 +8,8 @@ import { applyPreferences, observeLocalization, currentLanguage } from "./prefer
 import { networkSettingsHtml, bindNetworkSettings } from "./settings";
 import { backupHtml, bindBackup } from "./backup";
 import { bindClash, clashDialog, clashPanel, tryOpenClashPreview } from "./clash";
-import { libraryHtml, bindLibrary } from "./library";
+import { libraryHtml, bindLibrary, importReviewDialogs } from "./library";
+import { isClientLink } from "./clientLinks";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
 import { updateMonitor, updateCard, bindUpdates, startUpdater } from "./updater";
@@ -154,7 +155,8 @@ function render() {
       ${autostartHtml()}${proxyHtml(state)}${guardHtml()}${networkSettingsHtml(state)}${backupHtml()}`
     }
     </section><footer><span>MOTH · OPEN SOURCE</span><button class="button subtle app-quit" ${native ? "" : "disabled"}>${guardEnabled()?"Выйти, сохранить блокировку":"Выйти"}</button></footer></main></div>
-    <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ИМПОРТ</p><h2>Добавить серверы</h2></div><button type="button" class="close" aria-label="Закрыть">×</button></div><label for="server-links">Ссылки серверов</label><textarea id="server-links" required rows="6" autocomplete="off" spellcheck="false" placeholder="vless://… или trojan://…"></textarea><p class="dialog-help">По одной ссылке на строку, Base64-список, Clash YAML или поддерживаемый JSON. Для URL провайдера используйте «Добавить подписку».</p><p id="import-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button subtle close">Отмена</button><button class="button" type="submit">Импортировать</button></div></form></dialog>
+    <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ИМПОРТ</p><h2>Добавить серверы</h2></div><button type="button" class="close" aria-label="Закрыть">×</button></div><label for="server-links">Ссылки серверов</label><textarea id="server-links" required rows="6" autocomplete="off" spellcheck="false" placeholder="vless://… или trojan://…"></textarea><p class="dialog-help">По одной ссылке на строку, Base64-список, Clash YAML или поддерживаемый JSON. Для URL провайдера используйте «Добавить подписку».</p><p class="dialog-help">Ссылки Moth, v2rayNG, Happ, Hiddify и sing-box откроются для подтверждения.</p><p id="import-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button subtle close">Отмена</button><button class="button" type="submit">Импортировать</button></div></form></dialog>
+    ${importReviewDialogs()}
     <dialog id="delete-dialog"><form method="dialog"><h2>Удалить сервер?</h2><p>Он исчезнет из локального списка.</p><div class="dialog-actions"><button class="button subtle" value="cancel">Отмена</button><button class="button" value="delete">Удалить</button></div></form></dialog>`;
   applyPreferences(app,state.settings);
   app.insertAdjacentHTML("beforeend", clashDialog());
@@ -172,7 +174,11 @@ function render() {
   bindAutostart(app);
   bindProxy(app,(next)=>{state=next;render();});
   bindBackup(app,(next)=>{state=next;render();});
-  bindLibrary(app,state,(next)=>{state=next;render();},render,(e)=>{error=message(e);render();});
+  const previewClientLink = bindLibrary(
+    app, state, (next) => { state = next; render(); }, render,
+    (e) => { error = message(e); render(); },
+    (next) => { state = next; page = "servers"; error = ""; render(); },
+  );
   const bulk=app.querySelector<HTMLButtonElement>("[data-probe-all]");
   const cancelBulk=app.querySelector<HTMLButtonElement>("[data-probe-cancel]");
   if(cancelBulk){cancelBulk.hidden=!bulkChecking;cancelBulk.onclick=()=>{bulkCancel=true;};}
@@ -297,7 +303,12 @@ function render() {
     const submit = dialog.querySelector<HTMLButtonElement>("[type=submit]")!;
     submit.disabled = true;
     try {
-      const text = dialog.querySelector<HTMLTextAreaElement>("textarea")!.value;
+      const field = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
+      const text = field.value;
+      if (isClientLink(text)) {
+        await previewClientLink(dialog, field);
+        return;
+      }
       // Only a definitive non-policy result may fall through to node import.
       // Errors (including mixed formats) leave the dialog and library intact.
       if (native && await tryOpenClashPreview(app, {text}, dialog)) return;
@@ -312,7 +323,7 @@ function render() {
     } finally {
       busy = false;
       submit.disabled = false;
-      if (!dialog.open && !app.querySelector<HTMLDialogElement>("#clash-preview")?.open) render();
+      if (!app.querySelector("dialog[open]")) render();
     }
   };
   app

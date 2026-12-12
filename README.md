@@ -43,6 +43,20 @@ Linux support is limited to documented Ubuntu 24.04 x64 systemd-resolved and
 Secret Service configurations. See [engines](docs/ENGINES.md),
 [Linux support](docs/LINUX.md) and [updates](docs/UPDATES.md).
 
+## Pasting a client import link (development, after 0.3.7)
+
+Paste one link into **Add server** or **Servers → Add subscription**. Check
+the HTTPS provider address or server endpoints before confirming. To avoid a
+direct provider request, select **Refresh only through my active VPN** before
+saving. Cancelling the preview does not save or download anything.
+
+Supported wrappers: Moth (`import-sub`, `add-sub`, `subscription`, `import`),
+v2rayNG (`install-sub`, `install-config`), Happ (`add/`), Hiddify (`import/`)
+and sing-box (`import-remote-profile`). Use percent-encoding for nested query
+values. One wrapper can contain an HTTPS subscription or compatible server
+links, not an arbitrary engine configuration. This is paste support only:
+it does not change OS link handlers or start the VPN.
+
 ## Develop
 
 Install Node.js 22.12+ and stable Rust (MSVC target on Windows), Microsoft C++ Build Tools and WebView2.

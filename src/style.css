@@ -783,6 +783,8 @@ textarea::placeholder {
 .subscription-list {display:grid;gap:14px}
 .server-group {margin:24px 0}
 #source-dialog {max-width:620px}
+#source-form [data-review] strong {display:block;overflow-wrap:anywhere;user-select:text}
+#source-form [data-review] p {margin:0.5rem 0}
 #source-form {display:grid;gap:12px}
 #source-form label {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #source-form input:not([type=checkbox]),#source-form select {width:100%}

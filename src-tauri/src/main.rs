@@ -9,6 +9,7 @@ mod about;
 mod autostart;
 mod backup;
 mod clash;
+mod client_links;
 mod diagnostics;
 mod guard;
 #[cfg(all(any(windows, target_os = "linux"), debug_assertions))]
@@ -450,6 +451,7 @@ fn main() {
     tauri::Builder::default()
         .manage(updater::state(None))
         .manage(backup::BackupState::default())
+        .manage(client_links::LinkState::default())
         .manage(traffic::TrafficState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             tray::show_main(app)
@@ -504,6 +506,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
+            client_links::preview_client_link,
+            client_links::confirm_client_link,
+            client_links::discard_client_link,
             clash::preview_clash,
             clash::apply_clash,
             clash::refresh_clash,

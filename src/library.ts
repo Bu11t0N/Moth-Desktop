@@ -1,3 +1,10 @@
+import {
+  bindClientLinks,
+  clientServerDialog,
+  confirmClientLink,
+  discardClientLink,
+  isClientLink,
+} from "./clientLinks";
 import { call, deviceId, type Snapshot, type Profile } from "./api";
 
 const escape = (s: string) =>
@@ -93,12 +100,21 @@ export function libraryHtml(state: Snapshot, context: Context): string {
           .join("") || '<p class="muted">Ничего не найдено.</p>'
       : '<div class="empty-state"><h2>Нет серверов</h2><p>Добавьте ссылку сервера или подписку провайдера.</p><button class="button" data-import>Добавить первый сервер</button></div>'
   }
-  <dialog id="source-dialog"><form id="source-form"><h2>Подписка</h2><label>Название<input name="name" required maxlength="80" autocomplete="off"></label><label>Ссылка подписки<input name="url" type="password" autocomplete="off" spellcheck="false" placeholder="https://…"></label><p class="muted">Ссылка хранится в защищённом хранилище. При редактировании оставьте поле пустым, чтобы сохранить прежнюю.</p><label><input type="checkbox" name="allowHttp"> Разрешить HTTP: секретная ссылка и ответ передаются без шифрования</label><label><input type="checkbox" name="sendHwid"> Отправлять HWID этому провайдеру</label><label><input type="checkbox" name="sendDeviceInfo"> Также отправлять сведения об ОС и типе устройства</label><p class="muted">Данные устройства отправляются только по HTTPS в пределах исходного origin. Лимиты и регистрацию устройства определяет провайдер.</p><label>User-Agent<input name="userAgent" required maxlength="160" autocomplete="off"></label><label>Обновление<select name="refreshHours"><option value="0">Вручную</option><option value="6">Каждые 6 часов</option><option value="12">Каждые 12 часов</option><option value="24">Раз в сутки</option></select></label><label><input type="checkbox" name="vpnOnly"> Обновлять только через мой активный VPN</label><p class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" data-source-close class="button subtle">Отмена</button><button class="button">Сохранить</button></div></form></dialog>
   <dialog id="hwid-dialog"><h2>HWID этого устройства</h2><p>Стабильный случайный идентификатор этой установки Moth. Зарегистрируйте его у провайдера, если требуется привязка устройства. Идентификатор телефона не используется.</p><input id="device-id" readonly aria-label="HWID"><div class="dialog-actions"><button class="button subtle" data-hwid-close>Закрыть</button><button class="button" data-hwid-copy>Скопировать</button></div><p role="status" id="hwid-message"></p></dialog>
   <dialog id="source-delete"><form method="dialog"><h2>Удалить подписку и её серверы?</h2><p>У провайдера подписка продолжит действовать.</p><div class="dialog-actions"><button value="cancel" class="button subtle">Отмена</button><button value="delete" class="button">Удалить</button></div></form></dialog>`;
 }
 function latency(s?: string): number {
   return Number(s?.match(/· (\d+) мс/)?.[1] || Infinity);
+}
+
+// Available from Home as well as Servers for client-link review.
+export function importReviewDialogs() {
+  return (
+    clientServerDialog() +
+    `<dialog id="source-dialog" aria-labelledby="source-title"><form id="source-form"><h2 id="source-title">Подписка</h2>
+  <div data-review hidden><p>Проверьте адрес провайдера:</p><strong dir="ltr" translate="no"></strong>
+  <p class="dialog-help">После подтверждения Moth сохранит подписку и запросит список серверов.</p></div><label>Название<input name="name" required maxlength="80" autocomplete="off"></label><div data-manual><label>Ссылка подписки<input name="url" type="password" autocomplete="off" spellcheck="false" placeholder="https://… · moth://… · v2rayng://… · happ://… · hiddify://… · sing-box://…"></label><p class="muted">Ссылка хранится в защищённом хранилище. При редактировании оставьте поле пустым, чтобы сохранить прежнюю.</p><label><input type="checkbox" name="allowHttp"> Разрешить HTTP: секретная ссылка и ответ передаются без шифрования</label></div><label><input type="checkbox" name="sendHwid"> Отправлять HWID этому провайдеру</label><label><input type="checkbox" name="sendDeviceInfo"> Также отправлять сведения об ОС и типе устройства</label><p class="muted">Данные устройства отправляются только по HTTPS в пределах исходного origin. Лимиты и регистрацию устройства определяет провайдер.</p><label>User-Agent<input name="userAgent" required maxlength="160" autocomplete="off"></label><label>Обновление<select name="refreshHours"><option value="0">Вручную</option><option value="6">Каждые 6 часов</option><option value="12">Каждые 12 часов</option><option value="24">Раз в сутки</option></select></label><label><input type="checkbox" name="vpnOnly"> Обновлять только через мой активный VPN</label><p class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" data-source-close class="button subtle">Отмена</button><button type="submit" class="button">Сохранить</button></div></form></dialog>`
+  );
 }
 
 export function bindLibrary(
@@ -107,9 +123,167 @@ export function bindLibrary(
   update: (next: Snapshot) => void,
   rerender: () => void,
   failure: (e: unknown) => void,
+  afterImport: (next: Snapshot) => void,
 ) {
+  const dialog = root.querySelector<HTMLDialogElement>("#source-dialog")!;
+  const form = dialog.querySelector<HTMLFormElement>("form")!;
+  const review = dialog.querySelector<HTMLElement>("[data-review]")!;
+  const manual = dialog.querySelector<HTMLElement>("[data-manual]")!;
+  const submit = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+  const cancel = form.querySelector<HTMLButtonElement>("[data-source-close]")!;
+  let editing: string | null = null;
+  let token: string | null = null;
+  let saving = false;
+  const field = (name: string) =>
+    form.elements.namedItem(name) as HTMLInputElement;
+  function showReview(enabled: boolean) {
+    review.hidden = !enabled;
+    manual.hidden = enabled;
+    field("name").required = true;
+    field("url").required = !editing && !enabled;
+    field("sendDeviceInfo").disabled = enabled && !field("sendHwid").checked;
+    submit.textContent = enabled ? "Сохранить и обновить" : "Сохранить";
+  }
+  const open = (id: string | null) => {
+    editing = id;
+    form.reset();
+    field("userAgent").value = `Moth/${state.version}`;
+    const s = (state.subscriptions || []).find((s) => s.id === id);
+    if (s) {
+      for (const key of ["name", "userAgent", "refreshHours"] as const)
+        field(key).value = String(s[key]);
+      for (const key of [
+        "sendHwid",
+        "sendDeviceInfo",
+        "vpnOnly",
+        "allowHttp",
+      ] as const)
+        field(key).checked = s[key];
+    }
+    showReview(false);
+    dialog.showModal();
+  };
+  const add = root.querySelector<HTMLButtonElement>("[data-source-add]");
+  if (add) add.onclick = () => open(null);
+  const previewClientLink = bindClientLinks(
+    root,
+    (nextToken, summary, fromSource) => {
+      if (!fromSource) open(null);
+      token = nextToken;
+      review.querySelector("strong")!.textContent = summary.origin;
+      field("name").value = field("name").value.trim() || summary.name;
+      // The destination was hidden in the wrapper. Ask for device consent
+      // only after the actual HTTPS origin is visible.
+      for (const key of ["sendHwid", "sendDeviceInfo", "allowHttp"])
+        field(key).checked = false;
+      showReview(true);
+      dialog.querySelector(".dialog-error")!.textContent = "";
+      field("name").focus();
+      dialog.scrollTop = 0;
+    },
+    afterImport,
+  );
+  field("url").oninput = () => {
+    const wrapped = !editing && isClientLink(field("url").value);
+    field("name").required = !wrapped;
+    submit.textContent = wrapped ? "Предпросмотр" : "Сохранить";
+  };
+  field("sendHwid").onchange = () => {
+    if (token) {
+      field("sendDeviceInfo").disabled = !field("sendHwid").checked;
+      if (field("sendDeviceInfo").disabled)
+        field("sendDeviceInfo").checked = false;
+    }
+  };
+  root
+    .querySelectorAll<HTMLButtonElement>("[data-source-edit]")
+    .forEach((b) => (b.onclick = () => open(b.dataset.sourceEdit!)));
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = (e) => {
+    if (saving) e.preventDefault();
+  };
+  dialog.onclose = () => {
+    discardClientLink(token);
+    token = null;
+    review.querySelector("strong")!.textContent = "";
+    form.reset();
+    dialog.querySelector(".dialog-error")!.textContent = "";
+    editing = null;
+  };
+  const refresh = async (id: string) => {
+    pendingRefresh.add(id);
+    rerender();
+    try {
+      update(await call("refresh_subscription", { id }));
+    } catch (error) {
+      try {
+        update(await call("get_snapshot"));
+      } catch {
+        /* Existing error is sufficient. */
+      }
+      failure(error);
+    } finally {
+      pendingRefresh.delete(id);
+      rerender();
+    }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (submit.disabled) return;
+    if (!token && isClientLink(field("url").value)) {
+      if (editing) {
+        dialog.querySelector(".dialog-error")!.textContent =
+          "Для ссылки импорта добавьте новую подписку";
+        return;
+      }
+      submit.disabled = true;
+      try {
+        await previewClientLink(dialog, field("url"));
+      } catch (e) {
+        dialog.querySelector(".dialog-error")!.textContent = String(e);
+      } finally {
+        submit.disabled = false;
+      }
+      return;
+    }
+    const input = {
+      id: editing,
+      name: field("name").value,
+      url: field("url").value,
+      userAgent: field("userAgent").value,
+      refreshHours: Number(field("refreshHours").value),
+      sendHwid: field("sendHwid").checked,
+      sendDeviceInfo: field("sendDeviceInfo").checked,
+      vpnOnly: field("vpnOnly").checked,
+      allowHttp: field("allowHttp").checked,
+    };
+    saving = submit.disabled = cancel.disabled = true;
+    try {
+      if (token) {
+        const result = await confirmClientLink(token, input);
+        token = null;
+        dialog.close();
+        afterImport(result.snapshot);
+        if (result.subscription) void refresh(result.subscription);
+        return;
+      }
+      const next = await call("save_subscription", { input });
+      const created = !input.id
+        ? next.subscriptions?.find(
+            (s) => !(state.subscriptions || []).some((old) => old.id === s.id),
+          )?.id
+        : undefined;
+      dialog.close();
+      update(next);
+      if (created) void refresh(created);
+    } catch (e) {
+      dialog.querySelector(".dialog-error")!.textContent = String(e);
+    } finally {
+      saving = submit.disabled = cancel.disabled = false;
+    }
+  };
   const search = root.querySelector<HTMLInputElement>("#server-search");
-  if (!search) return;
+  if (!search) return previewClientLink;
   search.oninput = () => {
     const cursor = search.selectionStart;
     query = search.value;
@@ -134,86 +308,6 @@ export function bindLibrary(
           .catch(failure);
       }),
   );
-  const dialog = root.querySelector<HTMLDialogElement>("#source-dialog")!;
-  const form = dialog.querySelector<HTMLFormElement>("form")!;
-  let editing: string | null = null;
-  const field = (name: string) =>
-    form.elements.namedItem(name) as HTMLInputElement;
-  const open = (id: string | null) => {
-    editing = id;
-    form.reset();
-    field("userAgent").value = `Moth/${state.version}`;
-    const s = (state.subscriptions || []).find((s) => s.id === id);
-    if (s) {
-      for (const key of ["name", "userAgent", "refreshHours"] as const)
-        field(key).value = String(s[key]);
-      for (const key of [
-        "sendHwid",
-        "sendDeviceInfo",
-        "vpnOnly",
-        "allowHttp",
-      ] as const)
-        field(key).checked = s[key];
-    }
-    field("url").required = !s;
-    dialog.showModal();
-  };
-  root.querySelector<HTMLButtonElement>("[data-source-add]")!.onclick = () =>
-    open(null);
-  root
-    .querySelectorAll<HTMLButtonElement>("[data-source-edit]")
-    .forEach((b) => (b.onclick = () => open(b.dataset.sourceEdit!)));
-  root.querySelector<HTMLButtonElement>("[data-source-close]")!.onclick = () =>
-    dialog.close();
-  dialog.onclose = () => {
-    form.reset();
-    dialog.querySelector(".dialog-error")!.textContent = "";
-    editing = null;
-  };
-  const refresh = async (id: string) => {
-    pendingRefresh.add(id);
-    rerender();
-    try {
-      update(await call("refresh_subscription", { id }));
-    } catch (error) {
-      try {
-        update(await call("get_snapshot"));
-      } catch {
-        /* Existing error is sufficient. */
-      }
-      failure(error);
-    } finally {
-      pendingRefresh.delete(id);
-      rerender();
-    }
-  };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const input = {
-      id: editing,
-      name: field("name").value,
-      url: field("url").value,
-      userAgent: field("userAgent").value,
-      refreshHours: Number(field("refreshHours").value),
-      sendHwid: field("sendHwid").checked,
-      sendDeviceInfo: field("sendDeviceInfo").checked,
-      vpnOnly: field("vpnOnly").checked,
-      allowHttp: field("allowHttp").checked,
-    };
-    try {
-      const next = await call("save_subscription", { input });
-      const created = !input.id
-        ? next.subscriptions?.find(
-            (s) => !(state.subscriptions || []).some((old) => old.id === s.id),
-          )?.id
-        : undefined;
-      dialog.close();
-      update(next);
-      if (created) void refresh(created);
-    } catch (e) {
-      dialog.querySelector(".dialog-error")!.textContent = String(e);
-    }
-  };
   root.querySelectorAll<HTMLButtonElement>("[data-source-refresh]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -261,4 +355,5 @@ export function bindLibrary(
           "Выделите HWID и скопируйте вручную";
       }
     };
+  return previewClientLink;
 }
