@@ -10,7 +10,7 @@ test("an incompatible Clash policy needs an explicit nodes-only choice", async (
     host.isTauri = true;
     host.imports = [];
     const snapshot = {
-      profiles: [], selected: null, version: "0.3.7", engines: [],
+      profiles: [], selected: null, version: "0.3.8", engines: [],
       capabilities: { platform: "windows", secureStorage: true, systemTunnel: true, killSwitch: true },
     };
     host.__TAURI_INTERNALS__ = {
@@ -67,7 +67,7 @@ test("Add server imports an engine configuration with DNS and connects the selec
     let imported = false, selected = false, connected = false;
     const profile = {id:"demo", name:"Demo", host:"127.0.0.1", port:1080, protocol:"SOCKS", transport:"TCP", security:"None"};
     const snapshot = () => ({profiles: imported ? [profile] : [], selected: selected ? "demo" : null,
-      version:"0.3.7", engines:[], capabilities:{platform:"windows",systemTunnel:true,secureStorage:true,killSwitch:true}});
+      version:"0.3.8", engines:[], capabilities:{platform:"windows",systemTunnel:true,secureStorage:true,killSwitch:true}});
     w.__TAURI_INTERNALS__ = {invoke: async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === "update_monitor_mode") return false;
       if (cmd === "preview_clash") {

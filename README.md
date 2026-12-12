@@ -3,11 +3,11 @@
 Windows-first desktop companion to [Moth for Android](https://github.com/Bu11t0N/Moth).
 Rust domain/platform layers and a Tauri 2 + TypeScript interface for Windows x64 and Ubuntu 24.04 x64.
 
-**0.3.7** fixes Add server for sing-box and Xray JSON containing DNS or routing
-settings. It imports the supported server entries; it does not apply the DNS
-or routing settings from those files. Clash profiles still open a separate
-[policy preview](docs/CLASH.md). [Download packages](https://github.com/Bu11t0N/Moth-Desktop/releases).
-The previous release is [0.3.6](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.6).
+**0.3.8** adds paste-and-review import links from Moth, v2rayNG, Happ,
+Hiddify and sing-box. Paste one into Add server or Add subscription;
+Moth shows what will be imported before saving or downloading anything.
+[Download packages](https://github.com/Bu11t0N/Moth-Desktop/releases).
+The previous release is [0.3.7](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.7).
 
 ## Implemented
 
@@ -32,7 +32,7 @@ The previous release is [0.3.6](https://github.com/Bu11t0N/Moth-Desktop/releases
 - Native tray/single instance, separate ordinary-user login startup, staged
   Windows NSIS/ZIP and Ubuntu Debian installation, signed in-app updates.
 
-On Windows, install the complete 0.3.7 setup package (GUI, service and pinned
+On Windows, install the complete 0.3.8 setup package (GUI, service and pinned
 engines), not the desktop executable alone. Clash policies require service
 0.3.6 or later. Basic IPC v2 connection commands remain compatible with
 older services; that does not enable newer policy features.
@@ -43,7 +43,7 @@ Linux support is limited to documented Ubuntu 24.04 x64 systemd-resolved and
 Secret Service configurations. See [engines](docs/ENGINES.md),
 [Linux support](docs/LINUX.md) and [updates](docs/UPDATES.md).
 
-## Pasting a client import link (development, after 0.3.7)
+## Pasting a client import link
 
 Paste one link into **Add server** or **Servers → Add subscription**. Check
 the HTTPS provider address or server endpoints before confirming. To avoid a

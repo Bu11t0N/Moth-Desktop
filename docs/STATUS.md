@@ -1,6 +1,6 @@
 # Status
 
-## Client import links (development, after 0.3.7)
+## 0.3.8 client import links
 
 **Add server** and **Add subscription** can review a pasted Moth, v2rayNG,
 Happ, Hiddify or sing-box import link. The Rust parser accepts one HTTPS source

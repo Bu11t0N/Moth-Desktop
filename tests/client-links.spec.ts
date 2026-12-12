@@ -36,7 +36,7 @@ async function setup(page: Page, language: "ru" | "en" = "ru") {
         profiles: [] as (typeof profile)[],
         subscriptions: [] as (typeof source)[],
         selected: null,
-        version: "0.3.7",
+        version: "0.3.8",
         engines: [],
         settings: { language, theme: "light" },
         capabilities: {
@@ -106,7 +106,7 @@ async function setup(page: Page, language: "ru" | "en" = "ru") {
     { language, wrapper, server },
   );
   await page.goto("/");
-  await expect(page.locator(".build-badge")).toHaveText("0.3.7");
+  await expect(page.locator(".build-badge")).toHaveText("0.3.8");
 }
 const actions = (page: Page) =>
   page.evaluate(() => (window as unknown as Actions).actions);
@@ -160,7 +160,7 @@ test("Home: only the confirmed source is saved and refreshed, never on preview o
         sendHwid: false,
         sendDeviceInfo: false,
         refreshHours: 0,
-        userAgent: "Moth/0.3.7",
+        userAgent: "Moth/0.3.8",
         vpnOnly: true,
       },
     ],

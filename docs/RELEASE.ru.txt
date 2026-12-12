@@ -1,9 +1,9 @@
-Moth Desktop 0.3.7
+Moth Desktop 0.3.8
 
-Если в конфигурации sing-box или Xray были разделы DNS или правила маршрутизации, «Добавить сервер» могло по ошибке открыть окно Clash и не дать сохранить сервер. Теперь из таких JSON-файлов импортируются поддерживаемые серверы. DNS и правила из файла не переносятся. Политики Clash по-прежнему открываются для предварительного просмотра; если в одном документе смешаны форматы, импорт останавливается без изменений.
+Добавлен импорт ссылок из Moth, v2rayNG, Happ, Hiddify и sing-box. Вставьте ссылку в «Добавить сервер» или «Добавить подписку» и проверьте, что будет добавлено. До подтверждения ничего не сохраняется и не скачивается. Ссылки из браузера пока не открывают приложение напрямую.
 
-На Windows x64 установите Moth-0.3.7-windows-x64-setup.exe: в пакет входят приложение, служба и сетевые ядра. Для Ubuntu 24.04 x64 есть пакет .deb. Подпись встроенного обновления не является подписью Windows Authenticode.
+На Windows x64 установите Moth-0.3.8-windows-x64-setup.exe: в пакет входят приложение, служба и сетевые ядра. Для Ubuntu 24.04 x64 есть пакет .deb. Подпись встроенного обновления не является подписью Windows Authenticode.
 
-Add server now accepts supported sing-box and Xray server entries from JSON files that also contain DNS settings or routing rules. Previously these files could open the Clash dialog and fail to import. Only server entries are imported, not DNS settings or rules. Clash policies still have a separate preview; mixed engine/Clash documents are rejected without changing the library.
+Paste Moth, v2rayNG, Happ, Hiddify and sing-box import links into Add server or Add subscription. Review the destination before confirming; nothing is saved or downloaded until then. Opening links directly from the browser is not supported in this release.
 
-On Windows x64 use Moth-0.3.7-windows-x64-setup.exe for the app, service and engines. A .deb is available for Ubuntu 24.04 x64. The in-app update signature is distinct from Windows Authenticode.
+On Windows x64 use Moth-0.3.8-windows-x64-setup.exe for the app, service and engines. A .deb is available for Ubuntu 24.04 x64. The in-app update signature is distinct from Windows Authenticode.
