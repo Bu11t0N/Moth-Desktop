@@ -24,12 +24,16 @@ fn fixture_links() -> Vec<String> {
         "tuic://00000000-0000-4000-8000-000000000001:synthetic@example.com:443?congestion_control=bbr&udp_relay_mode=quic&alpn=h3",
         "anytls://synthetic@example.com:443?sni=example.com&fp=chrome",
     ].into_iter().map(str::to_owned));
+    for suffix in ["", "&jc=2&jmin=25&jmax=50"] {
+        links.push(format!("wg://AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE%3D@127.0.0.1:51820?address=10.8.0.2/32&publickey=AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI%3D{suffix}"));
+    }
     let additional = r#"{"outbounds":[{"type":"vmess","tag":"VMess","server":"example.com","server_port":443,"uuid":"00000000-0000-4000-8000-000000000001","tls":{"enabled":true}},{"type":"shadowsocks","tag":"SS","server":"example.com","server_port":443,"method":"aes-256-gcm","password":"synthetic"},{"type":"socks","tag":"SOCKS","server":"example.com","server_port":1080,"username":"synthetic","password":"synthetic"},{"type":"http","tag":"HTTP","server":"example.com","server_port":8080,"username":"synthetic","password":"synthetic"}]}"#;
     for profile in moth_core::import_links(additional).unwrap() {
         links.push(moth_core::share_link(&profile).unwrap());
     }
     for transport in [
         "type=tcp",
+        "type=httpupgrade&path=%2Fvpn&host=example.com",
         "type=ws&path=%2Fvpn&host=example.com",
         "type=grpc&serviceName=moth",
         "type=xhttp&mode=auto&path=%2Fvpn",
@@ -91,6 +95,17 @@ async fn pinned_engines_accept_supported_profile_matrix_and_tun_plan() {
     );
     drop(reservation);
     engines().validate(Engine::SingBox, &config).await.unwrap();
+    for stack in [moth_core::TunStack::Mixed, moth_core::TunStack::System] {
+        let custom = moth_core::ConnectionSettings {
+            tun_stack: stack,
+            ..policy.clone()
+        };
+        let config = moth_core::sing_box_tun_policy(&bridge, &custom).unwrap();
+        assert_eq!(config["inbounds"][0]["mtu"], 1400);
+        assert_eq!(config["dns"]["strategy"], "ipv4_only");
+        assert_eq!(config["dns"]["servers"][0]["detour"], "proxy");
+        engines().validate(Engine::SingBox, &config).await.unwrap();
+    }
     // A regression in config generation must not be hidden by a zero exit assumption.
     assert!(matches!(
         engines()
@@ -261,7 +276,66 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
         .telemetry()
         .expect("Pinned sing-box must support measured traffic");
     api.assert_requires_authentication().await;
+    if std::env::var_os("MOTH_STREAM_SECONDS").is_some() {
+        let mut fixture = tokio::process::Command::new("node")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/stream-fixture.mjs"
+            ))
+            .stdin(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let data = serde_json::json!({"port":public_port,"username":access.username,"password":access.password});
+        fixture
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(data.to_string().as_bytes())
+            .await
+            .unwrap();
+        assert!(fixture.wait().await.unwrap().success());
+    }
+    // Hold a real response open and close only its sampled flow.
+    let pending = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let pending_port = pending.local_addr().unwrap().port();
+    let request = tokio::spawn(
+        authorized
+            .get(format!("http://127.0.0.1:{pending_port}/hold"))
+            .send(),
+    );
+    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(3), pending.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut buffer = [0; 1024];
+    assert!(socket.read(&mut buffer).await.unwrap() > 0);
+    let list = api.snapshot().await.unwrap();
+    let token = list
+        .connections
+        .iter()
+        .find(|r| r.port == Some(pending_port))
+        .and_then(|r| r.token)
+        .expect("flow token");
+    assert!(api.close_flows(&[Uuid::new_v4()]).await.is_err());
+    assert_eq!(api.close_flows(&[token]).await.unwrap(), 1);
+    let interrupted = tokio::time::timeout(Duration::from_secs(2), request)
+        .await
+        .unwrap()
+        .unwrap();
+    // An HTTP proxy can answer the pending request with a failure status when
+    // the upstream is closed. Verify the origin actually sees the close as well.
+    if let Ok(response) = interrupted {
+        assert_eq!(response.status(), reqwest::StatusCode::BAD_GATEWAY);
+    }
+    let eof = tokio::time::timeout(Duration::from_secs(3), socket.read(&mut buffer))
+        .await
+        .unwrap();
+    assert!(
+        matches!(eof, Ok(0)) || eof.is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionReset)
+    );
     let measured = api.snapshot().await.unwrap();
+    assert!(measured.connections.iter().all(|r| r.token != Some(token)));
     assert!(measured.uploaded_bytes > 0 && measured.downloaded_bytes > 0);
     assert!(proxy_session.alive());
     proxy_session.stop().await;
@@ -336,13 +410,17 @@ async fn native_families_use_verified_tls_and_authenticated_real_roundtrips() {
         ("tuic","tuic://00000000-0000-4000-8000-000000000001:synthetic@127.0.0.1:443?sni=protocol.fixture.moth.invalid&alpn=h3&congestion_control=cubic&udp_relay_mode=native"),
         ("anytls","anytls://synthetic@127.0.0.1:443?sni=protocol.fixture.moth.invalid"),
     ] {
-        // TCP and UDP have separate Windows exclusion ranges. Ask each socket
-        // allocator for a usable port and retain both reservations until spawn.
-        let (udp,reservation,port)=(0..128).find_map(|_|{
-            let udp=std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-            let port=udp.local_addr().unwrap().port();
-            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST,port)).ok().map(|tcp|(udp,tcp,port))
-        }).expect("no common loopback TCP/UDP fixture port available");
+        // A QUIC listener needs UDP only. Reserving TCP on the same number
+        // incorrectly makes QUIC tests depend on Windows TCP excluded ranges.
+        let (udp, reservation, port) = if kind == "anytls" {
+            let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = tcp.local_addr().unwrap().port();
+            (None, Some(tcp), port)
+        } else {
+            let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            let port = udp.local_addr().unwrap().port();
+            (Some(udp), None, port)
+        };
         let mut inbound=serde_json::json!({"type":kind,"listen":"127.0.0.1","listen_port":port,"users":[{"name":"fixture","password":"synthetic"}],"tls":{"enabled":true,"certificate":[certificate],"key":[private_key]}});
         if kind=="hysteria2"{inbound["obfs"]=serde_json::json!({"type":"salamander","password":"fixture-obfs"});}
         if kind=="tuic"{inbound["users"][0]["uuid"]=serde_json::json!("00000000-0000-4000-8000-000000000001");inbound["tls"]["alpn"]=serde_json::json!(["h3"]);}

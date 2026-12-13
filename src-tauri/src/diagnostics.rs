@@ -14,6 +14,7 @@ pub enum Code {
     ConnectStarted,
     ConnectVerified,
     ConnectFailed,
+    CheckFailed,
     Disconnected,
     DisconnectStarted,
     Recovering,
@@ -69,6 +70,8 @@ impl Journal {
                 let code = if state.phase == moth_ipc::TunnelPhase::Failed && state.owned_by_caller
                 {
                     Code::Recovering
+                } else if state.phase == moth_ipc::TunnelPhase::Connected && state.error.is_some() {
+                    Code::CheckFailed
                 } else if state.error.is_some() {
                     Code::ConnectFailed
                 } else {
@@ -112,7 +115,7 @@ fn push(inner: &mut Inner, code: Code, reason: Option<moth_ipc::ErrorCode>) {
         | Code::StorageFailed
         | Code::GuardFailed
         | Code::AutostartFailed => "error",
-        Code::ServiceUnavailable | Code::Recovering => "warning",
+        Code::ServiceUnavailable | Code::Recovering | Code::CheckFailed => "warning",
         _ => "info",
     };
     inner.events.push_back(Event {

@@ -1,6 +1,8 @@
 //! Verified external engines; no Tauri, privileged operations or OS routing changes.
+mod checks;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod guard;
+pub use checks::request_error_code;
 mod job;
 mod upstream;
 pub use upstream::profile_engine;
@@ -41,13 +43,9 @@ pub async fn health_through_proxy(
         .timeout(Duration::from_secs(8))
         .build()
         .map_err(|_| EngineError::Probe)?;
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| EngineError::Probe)?;
+    let response = client.get(url).send().await.map_err(checks::failure)?;
     if !response.status().is_success() {
-        return Err(EngineError::Probe);
+        return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
     }
     Ok(())
 }
@@ -151,6 +149,8 @@ pub enum EngineError {
     Timeout,
     #[error("Сервер не прошёл HTTPS-проверку")]
     Probe,
+    #[error("Ошибка HTTPS-проверки ({0:?})")]
+    Check(moth_ipc::ErrorCode),
     #[error("Эта платформа пока не поддерживается")]
     Unsupported,
     #[error("Не удалось определить исходный сетевой адаптер; отключите другой VPN")]
@@ -505,13 +505,9 @@ impl EngineSet {
                 .build()
                 .map_err(|_| EngineError::Probe)?;
             let request_started = Instant::now();
-            let response = client
-                .get(url)
-                .send()
-                .await
-                .map_err(|_| EngineError::Probe)?;
+            let response = client.get(url).send().await.map_err(checks::failure)?;
             if response.status() != reqwest::StatusCode::NO_CONTENT {
-                return Err(EngineError::Probe);
+                return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
             }
             if process
                 .child

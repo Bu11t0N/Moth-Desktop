@@ -567,10 +567,6 @@ footer span:first-child {
   padding: 3px 6px;
   color: #becbb7;
 }
-.server-actions {
-  display: grid;
-  gap: 8px;
-}
 .probe-result {
   max-width: 180px;
   font-size: 10px;
@@ -844,4 +840,19 @@ input:focus-visible,select:focus-visible,summary:focus-visible {outline:2px soli
   align-items: end;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+:root[data-theme=amoled], [data-theme=amoled] body, [data-theme=amoled] .sidebar,
+[data-theme=amoled] .connection-card, [data-theme=amoled] .settings-card,
+[data-theme=amoled] .selected-card, [data-theme=amoled] .server-row, [data-theme=amoled] dialog {
+  background: #000;
+  color: #fafafa;
+  border-color: #363636;
+}
+.flow-group { padding: .5rem 0; border-top: 1px solid var(--border,#424449); overflow-wrap: anywhere; }
+.flow-group .button { font-size: .9rem; padding: 6px 10px; }
+.network-form input[hidden] {display:none}
+.network-form fieldset, .network-form label {min-width:0}
+input:focus-visible, select:focus-visible {outline: 2px solid currentColor; outline-offset: 3px}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {animation: none !important; transition: none !important}
 }

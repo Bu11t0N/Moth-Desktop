@@ -7,6 +7,13 @@ const t=(ru:string,en:string)=>currentLanguage()==="en"?en:ru;
 const e=(s:string)=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]!);
 const messages:Record<string,[string,string]>={
   autostartEnabled:["Запись автозапуска включена","Startup registration enabled"],autostartDisabled:["Собственная запись автозапуска отключена","Owned startup registration disabled"],autostartFailed:["Автозапуск не изменён или не подтверждён","Startup registration change failed or is unverified"],
+  checkFailed:["Ошибка контрольного запроса при активном подключении","Health request failed while connected"],
+  probeTls:["Ошибка TLS или проверки сертификата","TLS or certificate verification error"],
+  probeTransport:["Сбой транспорта до контрольного адреса","Transport to the check endpoint failed"],
+  probeDns:["Не удалось разрешить имя","Name resolution failed"],
+  probeRemote:["Контрольный сервер вернул неожиданный статус HTTP","Unexpected HTTP status from the check endpoint"],
+  probeTimeout:["Превышено время проверки","Check timed out"],
+  engineUnavailable:["Ядро недоступно или не прошло проверку","Engine unavailable or failed verification"],
   disconnectStarted:["Начато отключение","Disconnection started"],
   connectStarted:["Начато подключение","Connection started"],connectVerified:["Служба подтвердила канал подключения","Service verified the connection channel"],connectFailed:["Подключение или проверка туннеля не подтверждены","Connection or tunnel verification failed"],disconnected:["Соединение отключено","Connection disconnected"],recovering:["Служба восстанавливает подключение","Service is recovering the connection"],serviceUnavailable:["Связь со службой недоступна; защита не подтверждена","Service is unavailable; protection is unverified"],
   subscriptionStarted:["Начато обновление подписки","Subscription refresh started"],subscriptionSucceeded:["Список подписки сохранён","Subscription list saved"],subscriptionFailed:["Подписка отклонена; подробности в карточке источника","Subscription refresh rejected; see its source card"],
@@ -19,7 +26,7 @@ let level="all";
 let pending=false;
 function rows():string {
   const events=(snapshot?.events||[]).filter(row=>level==="all"||row.level===level);
-  return `<div class="data-table"><table><thead><tr><th>${t("Время","Time")}</th><th>${t("Уровень","Level")}</th><th>${t("Стадия","Stage")}</th><th>${t("Событие","Event")}</th></tr></thead><tbody>${events.slice().reverse().map(row=>`<tr><td>${e(new Date(row.at*1000).toLocaleTimeString())}</td><td>${e(row.level)}</td><td>${e(row.category)}</td><td>${e(messages[row.code]?t(...messages[row.code]):t("Неизвестный код события","Unknown event code"))}${row.reason?` · <code>${e(row.reason)}</code>`:""}</td></tr>`).join("")||`<tr><td colspan="4">${t("В этом сеансе событий нет","No events in this application session")}</td></tr>`}</tbody></table></div>`;
+  return `<div class="data-table"><table><thead><tr><th>${t("Время","Time")}</th><th>${t("Уровень","Level")}</th><th>${t("Стадия","Stage")}</th><th>${t("Событие","Event")}</th></tr></thead><tbody>${events.slice().reverse().map(row=>`<tr><td>${e(new Date(row.at*1000).toLocaleTimeString())}</td><td>${e(row.level)}</td><td>${e(row.category)}</td><td>${e(messages[row.code]?t(...messages[row.code]):t("Неизвестный код события","Unknown event code"))}${row.reason?` · <code>${e(messages[row.reason]?t(...messages[row.reason]):row.reason)}</code>`:""}</td></tr>`).join("")||`<tr><td colspan="4">${t("В этом сеансе событий нет","No events in this application session")}</td></tr>`}</tbody></table></div>`;
 }
 export function diagnosticsHtml():string {
   return `<div class="page-heading"><div><p class="eyebrow">${t("СОСТОЯНИЕ","STATUS")}</p><h1>${t("Диагностика","Diagnostics")}</h1><p class="muted">${t("Стадии подключения, подписок, хранения и обновления.","Connection, subscription, storage and update stages.")}</p></div></div><article class="settings-card"><h2>${t("Журнал событий","Event journal")}</h2>

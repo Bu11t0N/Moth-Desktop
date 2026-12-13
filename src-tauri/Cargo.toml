@@ -9,6 +9,8 @@ build = "build.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+qrcode = { version = "0.14", default-features = false }
 zeroize = "1"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"

@@ -107,6 +107,7 @@ test("native adapter renders untrusted summaries as text and manages selected se
   await expect(
     page.getByRole("button", { name: "Выбран", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Действия с сервером" }).click();
   await page.getByRole("button", { name: "Удалить", exact: true }).click();
   await page
     .getByRole("dialog")

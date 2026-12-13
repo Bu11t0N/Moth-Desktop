@@ -1,9 +1,10 @@
-# Signed updates — 0.3.3
+# Signed desktop updates
 
-Version 0.3.3 includes signed in-app updates and published signed metadata/packages.
-Actual two-build installation/rollback/retry, ordinary-user monitor/restart and
-production publication evidence are linked in [STATUS.md](STATUS.md). Published
-0.3.1/0.3.2 clients require the manual installer to gain the updater.
+Signed in-app updates are available from the full Windows installer and the
+Ubuntu package, starting with 0.3.3. Earlier clients need a manual upgrade.
+For 0.4.0 use the [release files](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
+and the [installation instructions](../README.md#install-or-upgrade).
+The Windows ZIP is for manual service setup.
 
 The Settings page checks the fixed Moth Desktop GitHub release feed. The shared
 Rust verifier accepts only bounded metadata signed by the compiled public key,

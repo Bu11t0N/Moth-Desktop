@@ -1,0 +1,29 @@
+# Moth Desktop changelog
+
+**English** · [Русский](CHANGELOG.ru.md)
+
+## [0.4.0](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
+
+### Profiles and subscriptions
+
+- Import QR images locally and share a supported server as a link or QR code after a warning. Make a personal copy to edit a subscription server. The JSON editor accepts only known fields.
+- Keep favorites in their original groups. Filter by name and availability, recheck hidden failures and select from fresh HTTPS measurements. A pending check cannot override a later manual selection.
+- Review added, removed and changed servers, quota warnings and provider details. Set a default or per-source User-Agent, preview device headers and control which providers may receive them. The default installation ID is random, not a hardware serial number.
+
+### Connections
+
+- Add single-peer WireGuard support, text rule import/export and optional TUN stack selection. gVisor remains the default; Mixed and System are experimental.
+- Group active connections by application, close selected connections when the engine permits it and view recently ended connections within a session.
+- Keep live tunnels up when health checks fail and automatic recovery is disabled. Preserve unsaved proxy edits during background status refresh.
+
+### Compatibility
+
+Some Android links, protocol options and provider configurations still do not work on Desktop. Full AmneziaWG is not supported. [0.4.1 priorities](docs/ROADMAP.ru.md) cover interoperability; they are not features of 0.4.0.
+
+[Installation and upgrade](README.md#install-or-upgrade) · [Verification](docs/STATUS.md)
+
+## [0.3.8](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.8)
+
+Added preview and confirmation for pasted Moth, v2rayNG, Happ, Hiddify and sing-box import links.
+
+[Earlier releases](https://github.com/Bu11t0N/Moth-Desktop/releases)

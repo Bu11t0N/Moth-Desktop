@@ -10,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 INPUTS = ("Cargo.lock", "package-lock.json", "about.toml", "packaging/licenses.hbs")
-OUTPUTS = ("licenses/Rust-dependencies.html", "licenses/tauri-api-MIT.txt")
+OUTPUTS = ("licenses/Rust-dependencies.html", "licenses/tauri-api-MIT.txt", "licenses/jsqr-Apache-2.0.txt")
 
 
 def digest(name):
@@ -32,10 +32,12 @@ def main():
         package = json.loads((api / "package.json").read_text())
         lock = json.loads((ROOT / "package-lock.json").read_text())
         runtime = {name: item for name, item in lock["packages"].items() if name and not item.get("dev")}
-        if set(runtime) != {"node_modules/@tauri-apps/api"} or runtime["node_modules/@tauri-apps/api"]["version"] != package["version"]:
+        versions = {"@tauri-apps/api": package["version"], "jsqr": "1.4.0"}
+        if {path: item["version"] for path, item in runtime.items()} != {"node_modules/" + name: v for name, v in versions.items()}:
             raise RuntimeError("Review notices for changed JavaScript runtime dependencies")
         shutil.copyfile(api / "LICENSE-MIT", ROOT / OUTPUTS[1])
-        record.write_text(json.dumps({"generator": version, "inputs": {name: digest(name) for name in INPUTS}, "outputs": {name: digest(name) for name in OUTPUTS}, "javascript": {"@tauri-apps/api": package["version"]}}, indent=2) + "\n", encoding="utf-8")
+        shutil.copyfile(ROOT / "node_modules/jsqr/LICENSE", ROOT / OUTPUTS[2])
+        record.write_text(json.dumps({"generator": version, "inputs": {name: digest(name) for name in INPUTS}, "outputs": {name: digest(name) for name in OUTPUTS}, "javascript": versions}, indent=2) + "\n", encoding="utf-8")
     elif len(sys.argv) != 1:
         raise RuntimeError("Usage: license-notices.py [generate PATH_TO_CARGO_ABOUT]")
     inventory = json.loads(record.read_text())

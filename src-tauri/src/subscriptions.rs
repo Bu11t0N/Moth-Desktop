@@ -1,10 +1,20 @@
 //! Native subscription IO. Secret URLs/device headers never enter snapshots,
 //! errors, events or logs. HTTPS certificate validation is never disabled.
 use crate::{mutate, AppState, Snapshot};
-use moth_core::{Quota, Subscription, SubscriptionInput};
+use moth_core::{
+    ProviderMetadata, ProviderPreferences, Quota, Subscription, SubscriptionIdentity,
+    SubscriptionInput,
+};
+use moth_ipc::ErrorCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Emitter, Manager};
 use uuid::Uuid;
+
+pub(crate) fn provider_defaults() -> &'static moth_core::SubscriptionDevice {
+    static DEFAULTS: std::sync::OnceLock<moth_core::SubscriptionDevice> =
+        std::sync::OnceLock::new();
+    DEFAULTS.get_or_init(moth_platform::subscription_device)
+}
 
 pub(crate) fn now() -> u64 {
     SystemTime::now()
@@ -38,8 +48,176 @@ pub fn get_device_id(state: tauri::State<AppState>) -> Result<String, String> {
         .library
         .lock()
         .map_err(|_| "Хранилище недоступно")?
-        .device_id
-        .to_string())
+        .subscription_identity(provider_defaults().clone())
+        .hwid)
+}
+
+#[tauri::command]
+pub fn copy_device_id(state: tauri::State<AppState>) -> Result<(), String> {
+    let hwid = zeroize::Zeroizing::new(get_device_id(state)?);
+    crate::server_actions::copy_text(&hwid)
+}
+
+#[tauri::command]
+pub fn save_provider_preferences(
+    mut input: ProviderPreferences,
+    reset_hwid: bool,
+    state: tauri::State<AppState>,
+) -> Result<Snapshot, String> {
+    mutate(&state, |library| {
+        if reset_hwid {
+            input.custom_hwid.clear();
+        } else if input.custom_hwid.is_empty() {
+            input
+                .custom_hwid
+                .clone_from(&library.provider_preferences.custom_hwid);
+        }
+        library
+            .set_provider_preferences(input)
+            .map_err(str::to_owned)
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderDetails {
+    announcement: String,
+    history: Vec<moth_core::SubscriptionChange>,
+    links: Vec<(&'static str, String)>,
+    logo: bool,
+}
+
+fn links(provider: &ProviderMetadata) -> [(&'static str, Option<&str>); 3] {
+    [
+        ("support", provider.support.as_deref()),
+        ("website", provider.website.as_deref()),
+        ("news", provider.news.as_deref()),
+    ]
+}
+
+#[tauri::command]
+pub fn provider_details(
+    id: Uuid,
+    state: tauri::State<AppState>,
+) -> Result<ProviderDetails, String> {
+    let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
+    let source = library
+        .subscriptions
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or("Подписка не найдена")?;
+    let provider = &source.quota.provider;
+    Ok(ProviderDetails {
+        announcement: provider.announcement.clone(),
+        history: source.history.clone(),
+        links: links(provider)
+            .into_iter()
+            .filter_map(|(name, raw)| {
+                let url = moth_core::subscription_url(raw?, false).ok()?;
+                Some((name, url.origin().ascii_serialization()))
+            })
+            .collect(),
+        logo: provider.logo.is_some(),
+    })
+}
+
+#[tauri::command]
+pub fn copy_provider_link(
+    id: Uuid,
+    kind: String,
+    origin: String,
+    state: tauri::State<AppState>,
+) -> Result<(), String> {
+    let raw = {
+        let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
+        let source = library
+            .subscriptions
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Подписка не найдена")?;
+        let value = links(&source.quota.provider)
+            .into_iter()
+            .find(|(key, _)| *key == kind)
+            .and_then(|(_, v)| v)
+            .ok_or("Ссылка недоступна")?;
+        let url = moth_core::subscription_url(value, false)?;
+        if url.origin().ascii_serialization() != origin || value == source.url {
+            return Err("Ссылка изменилась".into());
+        }
+        zeroize::Zeroizing::new(value.to_owned())
+    };
+    crate::server_actions::copy_text(&raw)
+}
+
+fn small_png(data: &[u8]) -> bool {
+    data.len() >= 33
+        && data.starts_with(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+        && data[16..24]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|n| (1..=512).contains(&u32::from_be_bytes(*n)))
+        && !data.windows(4).any(|s| s == b"acTL")
+}
+
+/// Explicit opt-in only. No redirects, UA override, device headers or automatic remote WebView loads.
+#[tauri::command]
+pub async fn provider_logo(id: Uuid, app: tauri::AppHandle) -> Result<Vec<u8>, String> {
+    const ERROR: &str = "Логотип недоступен";
+    let state = app.state::<AppState>();
+    let _gate = state
+        .subscription_gate
+        .try_lock()
+        .map_err(|_| "Другое обновление подписки ещё выполняется")?;
+    let (url, vpn_only) = {
+        let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
+        let source = library
+            .subscriptions
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Подписка не найдена")?;
+        let logo = moth_core::subscription_url(
+            source.quota.provider.logo.as_deref().ok_or(ERROR)?,
+            false,
+        )?;
+        let original = moth_core::subscription_url(&source.url, false)?;
+        if logo.origin() != original.origin() || logo == original {
+            return Err(ERROR.into());
+        }
+        (logo, source.vpn_only)
+    };
+    let route = crate::proxy::native_route(&app, vpn_only).await?;
+    if vpn_only && route.is_none() {
+        return Err(ERROR.into());
+    }
+    let mut builder = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8));
+    if let Some(proxy) = crate::proxy::reqwest_proxy(route.as_ref())? {
+        builder = builder.proxy(proxy);
+    }
+    let mut response = builder
+        .build()
+        .map_err(|_| ERROR)?
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| ERROR)?;
+    if !response.status().is_success() {
+        return Err(ERROR.into());
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| ERROR)? {
+        if data.len() + chunk.len() > 128 * 1024 {
+            return Err(ERROR.into());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    if !small_png(&data) {
+        return Err(ERROR.into());
+    }
+    Ok(data)
 }
 #[tauri::command]
 pub fn toggle_favorite(id: Uuid, state: tauri::State<AppState>) -> Result<Snapshot, String> {
@@ -56,9 +234,56 @@ pub fn toggle_favorite(id: Uuid, state: tauri::State<AppState>) -> Result<Snapsh
     })
 }
 
+const FAILURES: &[(ErrorCode, &str)] = &[
+    (
+        ErrorCode::ProbeTls,
+        "Ошибка TLS или проверки сертификата подписки",
+    ),
+    (
+        ErrorCode::ProbeDns,
+        "Не удалось определить адрес сервера подписки через DNS",
+    ),
+    (
+        ErrorCode::ProbeTimeout,
+        "Истекло время ожидания ответа подписки",
+    ),
+    (
+        ErrorCode::ProbeTransport,
+        "Не удалось установить сетевое соединение с сервером подписки",
+    ),
+    (
+        ErrorCode::ProbeRemote,
+        "Сервис подписки вернул ошибку. Последний рабочий список сохранён",
+    ),
+];
+fn request_failure(error: reqwest::Error) -> &'static str {
+    let code = moth_engine::request_error_code(&error);
+    FAILURES.iter().find(|(k, _)| *k == code).map_or(
+        "Ответ подписки не загружен полностью",
+        |(_, message)| message,
+    )
+}
+
+fn redirect(
+    current: &url::Url,
+    location: &str,
+    allow_http: bool,
+) -> Result<url::Url, &'static str> {
+    if location.trim().is_empty() {
+        return Err("Нет адреса перенаправления");
+    }
+    let next = current
+        .join(location)
+        .map_err(|_| "Некорректное перенаправление подписки")?;
+    if current.scheme() == "https" && next.scheme() == "http" {
+        return Err("Перенаправление с HTTPS на HTTP запрещено");
+    }
+    moth_core::subscription_url(next.as_str(), allow_http)
+}
+
 async fn download(
     source: &Subscription,
-    device: Uuid,
+    device: &SubscriptionIdentity,
     proxy: Option<moth_ipc::DownloadProxy>,
 ) -> Result<(Vec<moth_core::Profile>, Quota), String> {
     let (document, quota) = download_document(source, device, proxy).await?;
@@ -68,12 +293,11 @@ async fn download(
 
 pub(crate) async fn download_document(
     source: &Subscription,
-    device: Uuid,
+    device: &SubscriptionIdentity,
     proxy: Option<moth_ipc::DownloadProxy>,
 ) -> Result<(zeroize::Zeroizing<String>, Quota), String> {
-    let original =
+    let mut destination =
         moth_core::subscription_url(&source.url, source.allow_http).map_err(str::to_owned)?;
-    let mut destination = original.clone();
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -93,24 +317,14 @@ pub(crate) async fn download_document(
         .build()
         .map_err(|_| "Не удалось создать HTTPS-клиент")?;
     for hop in 0..6 {
-        // No HTTPS->HTTP downgrade even when the original HTTP source was
-        // explicitly allowed. Reject credentials and fragments on every hop.
-        moth_core::subscription_url(destination.as_str(), source.allow_http)
-            .map_err(str::to_owned)?;
-        if original.scheme() == "https" && destination.scheme() != "https" {
-            return Err("Перенаправление с HTTPS на HTTP запрещено".into());
-        }
         let mut request = client.get(destination.clone());
         for (key, value) in source
-            .headers_for_device(&destination, device, &moth_platform::subscription_device())
+            .request_headers(&destination, device)
             .map_err(str::to_owned)?
         {
             request = request.header(key, value);
         }
-        let mut response = request
-            .send()
-            .await
-            .map_err(|_| "Подписка не загружена: сеть, сертификат или таймаут")?;
+        let mut response = request.send().await.map_err(request_failure)?;
         let header = |name: &str| {
             response
                 .headers()
@@ -127,19 +341,26 @@ pub(crate) async fn download_document(
         if header("x-hwid-not-supported").eq_ignore_ascii_case("true") {
             return Err("Провайдер требует HWID. Разрешите его передачу этой подписке".into());
         }
-        match response.status().as_u16(){
-            301|302|303|307|308=>{
-                if hop==5{return Err("Слишком много перенаправлений".into());}
-                let location=header("location");
-                destination=destination.join(location).map_err(|_|"Некорректное перенаправление подписки")?;
-                if location.is_empty(){return Err("Нет адреса перенаправления".into());}
+        match response.status().as_u16() {
+            301 | 302 | 303 | 307 | 308 => {
+                if hop == 5 {
+                    return Err("Слишком много перенаправлений".into());
+                }
+                destination = redirect(&destination, header("location"), source.allow_http)?;
                 continue;
-            },
-            401|403=>return Err("Доступ к подписке отклонён. Проверьте ссылку и регистрацию устройства у провайдера".into()),
-            200=>{},
-            _=>return Err("Сервис подписки вернул ошибку. Последний рабочий список сохранён".into()),
+            }
+            401 | 403 => return Err("Доступ к подписке отклонён. Проверьте ссылку и регистрацию устройства у провайдера".into()),
+            200 => {}
+            _ => return Err("Сервис подписки вернул ошибку. Последний рабочий список сохранён".into()),
         }
-        let quota = Quota::parse(header("subscription-userinfo"));
+        let mut quota = Quota::parse(header("subscription-userinfo"));
+        let provider_headers = ProviderMetadata::HEADERS
+            .into_iter()
+            .filter_map(|key| {
+                let value = std::str::from_utf8(response.headers().get(key)?.as_bytes()).ok()?;
+                Some((key.to_owned(), value.to_owned()))
+            })
+            .collect();
         if response
             .content_length()
             .is_some_and(|n| n > 2 * 1024 * 1024)
@@ -147,17 +368,14 @@ pub(crate) async fn download_document(
             return Err("Ответ подписки больше 2 МБ".into());
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| "Ответ подписки не загружен полностью")?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(request_failure)? {
             if body.len() + chunk.len() > 2 * 1024 * 1024 {
                 return Err("Ответ подписки больше 2 МБ".into());
             }
             body.extend_from_slice(&chunk);
         }
         let text = String::from_utf8(body).map_err(|_| "Ответ подписки должен быть в UTF-8")?;
+        quota.provider = ProviderMetadata::parse(&provider_headers, &text, &source.url);
         return Ok((zeroize::Zeroizing::new(text), quota));
     }
     Err("Слишком много перенаправлений".into())
@@ -207,13 +425,13 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
                 .find(|s| s.id == id)
                 .ok_or("Подписка не найдена")?
                 .clone(),
-            library.device_id,
+            library.subscription_identity(provider_defaults().clone()),
         ))
     })
     .await
     .map_err(|_| "Обновление подписки прервано")??;
     let outcome = match crate::proxy::native_route(&app, source.vpn_only).await {
-        Ok(route) => download(&source, device, route).await,
+        Ok(route) => download(&source, &device, route).await,
         Err(error) => Err(error),
     };
     let app = app.clone();
@@ -266,13 +484,16 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
             }
         })?;
         let _ = app.emit("moth-library-changed", ());
-        crate::diagnostics::record(
-            &app,
+        let reason = FAILURES
+            .iter()
+            .find_map(|(code, message)| (failure.as_deref() == Some(*message)).then_some(*code));
+        state.diagnostics.record(
             if failure.is_some() {
                 crate::diagnostics::Code::SubscriptionFailed
             } else {
                 crate::diagnostics::Code::SubscriptionSucceeded
             },
+            reason,
         );
         if let Some(error) = failure {
             Err(error)
@@ -321,12 +542,43 @@ pub fn schedule(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn redirect_never_downgrades_even_with_explicit_initial_http() {
+        let initial = url::Url::parse("http://provider.invalid/sub").unwrap();
+        let upgraded = redirect(&initial, "https://provider.invalid/sub", true).unwrap();
+        assert!(redirect(&upgraded, "/next", true).is_ok());
+        for unsafe_value in [
+            "http://provider.invalid/",
+            "//user:pass@other.invalid/",
+            "file:///tmp/x",
+            "",
+            "#anchor",
+        ] {
+            assert!(redirect(&upgraded, unsafe_value, true).is_err());
+        }
+    }
+    #[test]
+    fn logo_is_a_bounded_nonanimated_png() {
+        let mut bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\0\0\0\x10\0\0\0\x10".to_vec();
+        bytes.resize(33, 0);
+        assert!(small_png(&bytes));
+        assert!(!small_png(b"<svg></svg>"));
+        bytes[16] = 1;
+        assert!(!small_png(&bytes));
+        bytes[16] = 0;
+        bytes.extend_from_slice(b"acTL");
+        assert!(!small_png(&bytes));
+    }
     #[tokio::test]
     #[ignore = "requires the disposable hosted HTTPS provider fixture and its trusted CA"]
     async fn native_provider_fixture() {
         assert!(std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true"));
         let base = std::env::var("MOTH_PROVIDER_BASE").expect("fixture endpoint required");
-        let device = Uuid::parse_str("00000000-0000-4000-8000-000000000009").unwrap();
+        let device = &moth_core::Library {
+            device_id: Uuid::parse_str("00000000-0000-4000-8000-000000000009").unwrap(),
+            ..Default::default()
+        }
+        .subscription_identity(provider_defaults().clone());
         let make = |case: &str, consent: bool| Subscription {
             id: Uuid::new_v4(),
             name: "Fixture".into(),
@@ -343,6 +595,7 @@ mod tests {
             last_success: None,
             last_error: None,
             quota: Quota::default(),
+            history: Vec::new(),
         };
         for (case, consent, count) in [
             ("opt-out", false, 2),
@@ -364,7 +617,7 @@ mod tests {
             let error = result.err().unwrap();
             assert!(
                 !error.contains(&base)
-                    && !error.contains(&device.to_string())
+                    && !error.contains(&device.hwid)
                     && !error.contains("synthetic")
             );
         }

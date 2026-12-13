@@ -4,6 +4,9 @@ import {
   type ConnectionSettings,
   type RoutingRule,
 } from "./api";
+import { invoke } from "@tauri-apps/api/core";
+import { currentLanguage } from "./preferences";
+const t = (ru:string,en:string) => currentLanguage() === "en" ? en : ru;
 const e = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -44,8 +47,16 @@ export function networkSettingsHtml(state: Snapshot): string {
   return `<article class="settings-card"><h2>Сеть и поведение подключения</h2><form id="network-settings" class="network-form">
   <p class="muted">Сетевые настройки применяются при следующем подключении. Общий DNS остаётся внутри VPN, в том числе при разделении приложений.</p>
   <div class="network-grid"><label>MTU<input name="mtu" type="number" min="1280" max="9000" required value="${s.mtu}"></label><label>DNS (IP или HTTPS URL)<input name="dns" required value="${e(s.dns)}"></label><label>Bootstrap DNS (числовой IP в адресе)<input name="bootstrapDns" required value="${e(s.bootstrapDns)}"></label></div>
+  <label>${t("Стек TUN","TUN stack")}<select name="tunStack">${options([["gvisor","gVisor"],["mixed","Mixed"],["system","System"]],s.tunStack||"gvisor")}</select></label>
+  <p class="muted">${t("По умолчанию используется gVisor. Mixed и System экспериментальны. Они могут менять обработку TCP и UDP. Для сравнения переподключитесь.","gVisor is the default. Mixed and System are experimental and may change TCP and UDP behavior. Reconnect to compare.")}</p>
   ${check("ipv6", "IPv6 через VPN; при выключении IPv6 в туннеле блокируется")}
   <h3>Правила маршрутизации</h3><p class="muted">Правила применяются сверху вниз. VPN-only обновления подписок всегда идут через VPN.</p>
+  <div class="actions">
+    <button class="button subtle" type="button" data-import-rules>${t("Загрузить правила","Import rules")}</button>
+    <input type="file" accept=".txt,text/plain" hidden data-rules-file>
+    <button class="button subtle" type="button" data-export-rules ${s.rules.length?"":"disabled"}>${t("Скачать правила","Export rules")}</button>
+  </div>
+  <p class="muted">${t("Файл Moth TXT содержит домены и IP. Импорт заменит черновик. Проверьте прямые маршруты перед сохранением. Отключённые правила экспортируются как комментарии.","Moth TXT files contain domains and IPs. Import replaces the draft. Check direct routes before saving. Disabled rules are exported as comments.")}</p>
   <div class="routing-rules">${s.rules
     .map(
       (r) =>
@@ -92,6 +103,7 @@ export function networkSettingsHtml(state: Snapshot): string {
       ["system", "Системная"],
       ["light", "Светлая"],
       ["dark", "Тёмная"],
+      ["amoled","AMOLED"],
     ],
     s.theme,
   )}</select></label><label>Язык<select name="language">${options(
@@ -114,6 +126,7 @@ export function bindNetworkSettings(
   const field = (name: string) =>
     form.elements.namedItem(name) as HTMLInputElement;
   const read = (): ConnectionSettings => ({
+    tunStack: field("tunStack").value as ConnectionSettings["tunStack"],
     mtu: Number(field("mtu").value),
     ipv6: field("ipv6").checked,
     dns: field("dns").value,
@@ -145,6 +158,29 @@ export function bindNetworkSettings(
       }),
     ),
   });
+  const picker=form.querySelector<HTMLInputElement>("[data-rules-file]")!;
+  form.querySelector<HTMLButtonElement>("[data-import-rules]")!.onclick=()=>picker.click();
+  picker.onchange=async()=>{
+    const file=picker.files?.[0]; picker.value="";
+    if(!file)return;
+    try {
+      if(file.size>65536)throw new Error();
+      const rules=await invoke<RoutingRule[]>("parse_routing_rules",{text:await file.text()});
+      if(!form.isConnected||!Array.isArray(rules))return;
+      if(read().rules.length && !confirm(t("Заменить текущие правила в черновике?","Replace the current draft rules?")))return;
+      draft={...read(),rules}; render();
+    }catch{form.querySelector("[role=alert]")!.textContent=t("Проверьте строки файла. Допустимо до 128 правил и 64 КиБ.","Check the file. The limit is 128 rules and 64 KiB.");}
+  };
+  form.querySelector<HTMLButtonElement>("[data-export-rules]")!.onclick=async()=>{
+    const rules=read().rules;
+    const text=rules.map(r=>(r.enabled?"":"# moth-disabled ")+(r.kind==="cidr"?"ip":r.kind)+":"+r.value+" "+r.target+(r.name?" # "+r.name:"")+"\n").join("");
+    try {
+      const parsed=await invoke<RoutingRule[]>("parse_routing_rules",{text});
+      if(parsed.length!==rules.length||parsed.some((r,i)=>r.value!==rules[i].value||r.name!==rules[i].name||r.kind!==rules[i].kind||r.target!==rules[i].target||r.enabled!==rules[i].enabled))throw new Error();
+      const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
+      a.download="moth-rules.txt";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }catch{form.querySelector("[role=alert]")!.textContent=t("Правила нельзя перенести без потерь. Проверьте значения и имена.","Rules cannot be exported without loss. Check the names and values.");}
+  };
   form.oninput = () => {
     draft = read();
   };

@@ -1,0 +1,100 @@
+#hwid-dialog,
+#provider-details,
+#source-dialog {
+  width: min(590px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#hwid-dialog form,
+#provider-details [data-details] {
+  display: grid;
+  gap: 12px;
+}
+#hwid-dialog form > *,
+#provider-details [data-details] > * {
+  margin: 0;
+  min-width: 0;
+}
+#hwid-dialog label,
+#provider-details summary,
+#source-dialog summary {
+  font-size: 13px;
+  color: inherit;
+}
+#hwid-dialog :is(input:not([type="checkbox"]), select),
+#source-dialog :is(input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #536054;
+  font: inherit;
+  color: inherit;
+  background: #131713;
+}
+[data-theme="light"]
+  :is(#hwid-dialog, #source-dialog)
+  :is(input:not([type="checkbox"]), select) {
+  color: #17241a;
+  background: #fff;
+}
+:is(#hwid-dialog, #provider-details, #source-dialog) details {
+  padding: 12px;
+  border: 1px solid #8da78f52;
+  border-radius: 10px;
+}
+:is(#hwid-dialog, #provider-details, #source-dialog) summary {
+  cursor: pointer;
+}
+:is(#hwid-dialog, #provider-details, #source-dialog) details[open] summary {
+  margin-bottom: 12px;
+}
+:is(#source-dialog, #hwid-dialog) pre,
+#provider-details .announcement {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  user-select: text;
+}
+#provider-details [data-details] button {
+  white-space: normal;
+  height: auto;
+}
+#provider-details img {
+  object-fit: contain;
+}
+.provider-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 15px 20px;
+  margin: 18px 0;
+  font-size: 13px;
+}
+.provider-stats dt {
+  margin-bottom: 4px;
+  opacity: 0.75;
+}
+.provider-stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.provider-notice {
+  padding: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 10px;
+  border: 1px solid #cbad6d80;
+  background: #cf9a3618;
+  overflow-wrap: anywhere;
+}
+aside.provider-notice {
+  max-height: 120px;
+  overflow-y: auto;
+}
+.provider-notice p {
+  margin: 4px 0;
+}

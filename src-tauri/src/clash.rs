@@ -45,12 +45,12 @@ pub async fn preview_clash(
                         .find(|s| s.id == id)
                         .cloned()
                         .ok_or("Subscription missing")?,
-                    l.device_id,
+                    l.subscription_identity(subscriptions::provider_defaults().clone()),
                 )
             };
             let route = crate::proxy::native_route(&app, source.vpn_only).await?;
             let (document, quota) =
-                subscriptions::download_document(&source, device, route).await?;
+                subscriptions::download_document(&source, &device, route).await?;
             (document, Some(source), quota)
         }
         _ => return Err("Choose either a local document or a subscription".into()),
@@ -210,6 +210,7 @@ pub async fn apply_clash(
             refresh_seconds,
             refresh_failed: false,
         };
+        let changed = previous.is_none_or(|i| l.clash_policies[i].original != record.original);
         if let Some(index) = previous {
             l.clash_policies[index] = record;
         } else {
@@ -221,9 +222,14 @@ pub async fn apply_clash(
             .find(|s| Some(s.id) == subscription)
         {
             s.last_attempt = Some(now);
-            s.last_success = Some(now);
-            s.last_error = None;
-            s.quota = staged.quota;
+            s.finish_update(
+                staged.quota,
+                moth_core::SubscriptionChange {
+                    at: now,
+                    policy: changed,
+                    ..Default::default()
+                },
+            );
         }
         l.validate().map_err(str::to_owned)
     })
@@ -252,14 +258,18 @@ pub async fn refresh(
             .iter()
             .find(|s| Some(s.id) == p.subscription)
             .cloned();
-        (p, source, l.device_id)
+        (
+            p,
+            source,
+            l.subscription_identity(subscriptions::provider_defaults().clone()),
+        )
     };
     let outcome = async {
         let mut quota = None;
         let document = if let Some(source) = source.as_ref().filter(|_| fetch_subscription) {
             let route = crate::proxy::native_route(&app, source.vpn_only).await?;
             let (text, result_quota) =
-                subscriptions::download_document(source, device, route).await?;
+                subscriptions::download_document(source, &device, route).await?;
             quota = Some(result_quota);
             text
         } else {
@@ -287,7 +297,9 @@ pub async fn refresh(
         target.last_attempt = now;
         target.refresh_failed = outcome.is_err();
         let mut updated_quota = None;
+        let mut changed = false;
         if let Ok((original, resolved, interval, quota)) = outcome {
+            changed = target.original != original;
             target.original = original;
             target.resolved = resolved;
             target.refresh_seconds = interval;
@@ -303,8 +315,14 @@ pub async fn refresh(
                 s.last_attempt = Some(now);
                 s.last_error = error.clone();
                 if let Some(quota) = updated_quota {
-                    s.quota = quota;
-                    s.last_success = Some(now);
+                    s.finish_update(
+                        quota,
+                        moth_core::SubscriptionChange {
+                            at: now,
+                            policy: changed,
+                            ..Default::default()
+                        },
+                    );
                 }
             }
         }

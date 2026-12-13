@@ -14,6 +14,12 @@ pub struct TrafficSnapshot {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConnectionSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     pub network: String,
     pub destination_ip: Option<std::net::IpAddr>,
     pub host: Option<String>,

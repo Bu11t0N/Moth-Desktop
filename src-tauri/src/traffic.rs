@@ -57,6 +57,19 @@ pub fn set_traffic_history(
     traffic_history(state)
 }
 #[tauri::command]
+pub async fn close_flows(session: String, tokens: Vec<uuid::Uuid>) -> Result<usize, String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Ok(response) = moth_ipc::ServiceClient::production()
+        .call(moth_ipc::Command::CloseFlows { session, tokens })
+        .await
+    {
+        if let moth_ipc::Reply::FlowsClosed { count } = response.result {
+            return Ok(count);
+        }
+    }
+    Err("flowsUnavailable".into())
+}
+#[tauri::command]
 pub async fn traffic_snapshot(app: tauri::AppHandle) -> Result<moth_ipc::TrafficSnapshot, String> {
     if app
         .get_webview_window("main")
@@ -66,10 +79,14 @@ pub async fn traffic_snapshot(app: tauri::AppHandle) -> Result<moth_ipc::Traffic
     }
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let reply = moth_ipc::ServiceClient::production()
-            .call(moth_ipc::Command::Traffic {})
-            .await
-            .map_err(|_| "Счётчики службы недоступны")?;
+        let client = moth_ipc::ServiceClient::production();
+        let reply = match client.call(moth_ipc::Command::InspectFlows {}).await {
+            Ok(reply) => reply,
+            Err(_) => client
+                .call(moth_ipc::Command::Traffic {})
+                .await
+                .map_err(|_| "Счётчики службы недоступны")?,
+        };
         let moth_ipc::Reply::Traffic(snapshot) = reply.result else {
             return Err("Нет доступных счётчиков вашей активной сессии".into());
         };

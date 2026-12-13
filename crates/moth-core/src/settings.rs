@@ -38,6 +38,8 @@ pub enum SplitMode {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct ConnectionSettings {
+    #[serde(skip_serializing_if = "TunStack::is_default")]
+    pub tun_stack: TunStack,
     pub mtu: u16,
     pub ipv6: bool,
     pub dns: String,
@@ -58,6 +60,7 @@ pub struct ConnectionSettings {
 impl Default for ConnectionSettings {
     fn default() -> Self {
         Self {
+            tun_stack: TunStack::default(),
             mtu: 1500,
             ipv6: true,
             dns: "https://1.1.1.1/dns-query".into(),
@@ -76,6 +79,19 @@ impl Default for ConnectionSettings {
         }
     }
 }
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TunStack {
+    #[default]
+    Gvisor,
+    Mixed,
+    System,
+}
+impl TunStack {
+    fn is_default(&self) -> bool {
+        *self == Self::Gvisor
+    }
+}
 pub fn dns_server(address: &str) -> Result<serde_json::Value, &'static str> {
     use serde_json::json;
     if let Ok(ip) = address.parse::<IpAddr>() {
@@ -91,7 +107,11 @@ pub fn dns_server(address: &str) -> Result<serde_json::Value, &'static str> {
     {
         return Err("DNS: нужен IP или HTTPS URL без авторизации и query");
     }
-    let host = u.host_str().unwrap();
+    let host = u
+        .host_str()
+        .unwrap()
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     let mut result = json!({"type":"https","server":host,"server_port":u.port_or_known_default().unwrap_or(443),"path":if u.path().is_empty(){"/dns-query"}else{u.path()}});
     if host.parse::<IpAddr>().is_err() {
         result["domain_resolver"] = json!("bootstrap");
@@ -135,7 +155,7 @@ impl ConnectionSettings {
         if ![60, 120, 300, 600, 900].contains(&self.health_interval_seconds) {
             return Err("Недопустимый интервал проверки");
         }
-        if !["system", "light", "dark"].contains(&self.theme.as_str())
+        if !["system", "light", "dark", "amoled"].contains(&self.theme.as_str())
             || !["ru", "en"].contains(&self.language.as_str())
         {
             return Err("Неизвестная тема или язык");

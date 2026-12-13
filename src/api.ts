@@ -10,11 +10,19 @@ export type Profile = {
   transport: string;
   security: string;
 };
+export type ServerFilter = {
+  mode: "only" | "exclude";
+  keywords: { text: string; enabled: boolean }[];
+  hideUnavailable: boolean;
+};
 export type Snapshot = {
+  serverFilter?: ServerFilter;
+  filteredOut?: string[];
   clashPolicies?: { id: string; name: string; subscription: string | null; refreshedAt: number; refreshFailed: boolean }[];
   proxyPreferences?: ProxyPreferences;
   settings?: ConnectionSettings;
   subscriptions?: Subscription[];
+  providerPreferences?: ProviderPreferences;
   favorites?: string[];
   archived?:string[];
   profiles: Profile[];
@@ -34,8 +42,15 @@ export type Snapshot = {
   };
 };
 export type RoutingRule={id:string;name:string;enabled:boolean;kind:"domain"|"suffix"|"keyword"|"cidr";value:string;target:"proxy"|"direct"|"block"};
-export type ConnectionSettings={mtu:number;ipv6:boolean;dns:string;bootstrapDns:string;rules:RoutingRule[];splitMode:"bypass"|"only";splitApps:string[];healthEnabled:boolean;healthIntervalSeconds:number;healthUrl:string;autoReconnect:boolean;failover:boolean;autoConnect:boolean;theme:"system"|"light"|"dark";language:"ru"|"en"};
+export type ConnectionSettings={tunStack?:"gvisor"|"mixed"|"system";mtu:number;ipv6:boolean;dns:string;bootstrapDns:string;rules:RoutingRule[];splitMode:"bypass"|"only";splitApps:string[];healthEnabled:boolean;healthIntervalSeconds:number;healthUrl:string;autoReconnect:boolean;failover:boolean;autoConnect:boolean;theme:"system"|"light"|"dark"|"amoled";language:"ru"|"en"};
+export type SubscriptionDevice = { os: string; osVersion: string; model: string };
+export type ProviderPreferences = {
+  hasCustomHwid: boolean; hwidEnabled: boolean; deviceEnabled: boolean;
+  device: SubscriptionDevice; defaults: SubscriptionDevice;
+  userAgent: string; trafficWarning: number; expiryWarning: boolean;
+};
 export type Subscription = {
+  https?: boolean; lastChanged?: number | null; hasProvider?: boolean;
   id: string; name: string; profiles: string[]; sendHwid: boolean; sendDeviceInfo: boolean;
   userAgent: string; refreshHours: number; vpnOnly: boolean; allowHttp: boolean;
   lastAttempt: number | null; lastSuccess: number | null; lastError: string | null;
@@ -49,7 +64,7 @@ export const native = isTauri();
 export const empty: Snapshot = {
   profiles: [],
   selected: null,
-  version: "0.3.8",
+  version: "0.4.0",
   engines: [],
   capabilities: {
     platform: "browser",

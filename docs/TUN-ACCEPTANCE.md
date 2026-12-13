@@ -1,23 +1,23 @@
-# Next milestone: Windows system tunnel acceptance
+# Windows system tunnel acceptance
 
 Do not execute these system-network tests on the developer's host. Use an isolated
-Windows 11 x64 VM with a snapshot and a second clean user account. The M1b diagnostic
-service and successful IPC/SCM tests are prerequisites, not proof of a working VPN.
+Windows 11 x64 VM with a snapshot and a second clean user account. Service health
+and successful IPC/SCM tests are prerequisites, not proof of a working VPN.
 
-## Before enabling a connect command
+## Preconditions for a native run
 
 1. Identify the physical/default IPv4 and IPv6 interfaces before adding the tunnel.
    Determine how pinned Xray binds/excludes its upstream sockets on Windows; test it,
    rather than assuming sing-box auto-detect applies to the separate Xray process.
 2. Confirm the Windows TUN driver requirements of the pinned sing-box binary. Any
    extra DLL/driver must have pinned hashes, notices and a protected installation path.
-3. Add a typed connect/disconnect protocol, never raw JSON/routes/shell commands.
+3. Verify the typed connect/disconnect protocol, never raw JSON/routes/shell commands.
    Service revalidates the profile and owns authoritative lifecycle state.
 4. Bind active connection ownership to the authenticated user's SID, never a claimed
    ID or one ephemeral pipe handle. Another account cannot replace/read its profile.
 5. Specify bootstrap DNS, IPv6 behavior, LAN policy and failure policy explicitly.
    Do not advertise kill switch until OS filtering survives the defined crash cases.
-6. Design a credential-free restoration journal and ownership of every OS change.
+6. Verify the restoration journal and ownership of every OS change.
    Recovery removes only Moth-owned changes and preserves concurrent DHCP/user updates.
 
 ## VM fixture layout

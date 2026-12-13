@@ -1,0 +1,55 @@
+.server-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.server-import-actions .button {
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.server-actions {
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.server-actions h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.server-action-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 16px 0;
+}
+.server-action-body button {
+  white-space: normal;
+}
+.server-action-body input {
+  padding: 12px;
+  border: 1px solid var(--border, #5b6068);
+  background: var(--surface, #181c23);
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+}
+.server-action-body textarea {
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+}
+.server-action-body canvas {
+  display: block;
+  margin: 0 auto;
+  width: min(100%, 400px);
+  height: auto;
+  image-rendering: pixelated;
+}
+.server-action-body .dialog-help {
+  margin: 6px 0;
+}
+.server-actions > .button {
+  width: 100%;
+}

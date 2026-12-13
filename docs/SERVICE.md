@@ -1,13 +1,13 @@
-# Windows service — 0.3.3
+# Windows service
 
 GUI (ordinary user) -> authenticated named pipe -> LocalSystem service -> pinned engines.
 The service owns the connection, independently of the GUI window. No connection is restored automatically after a service restart.
 
 ## Installation
 
-### Graphical installer candidate
+### Graphical installer
 
-The NSIS development installer requests elevation once, installs the GUI, LocalSystem service and pinned cores together in the fixed protected Program Files directory, creates all-user Start/Desktop shortcuts and a Windows uninstall entry. It does not launch an elevated GUI. Start the application from its shortcut after installation; ordinary use requires no elevation. Disconnect VPN and choose tray Exit before upgrading/removing. A running installed GUI or active service tunnel blocks replacement. Windows account-bound profiles remain in the same per-user DPAPI location, including profiles created by portable 0.3.1/0.3.2; the administrator installer never decrypts or copies them.
+The NSIS installer requests elevation once, installs the GUI, LocalSystem service and pinned cores together in the fixed protected Program Files directory, creates all-user Start/Desktop shortcuts and a Windows uninstall entry. It does not launch an elevated GUI. Start the application from its shortcut after installation; ordinary use requires no elevation. Disconnect VPN and choose tray Exit before upgrading/removing. A running installed GUI or active service tunnel blocks replacement. Windows account-bound profiles remain in the same per-user DPAPI location, including profiles created by portable 0.3.1/0.3.2; the administrator installer never decrypts or copies them.
 
 Use the Windows uninstall entry to remove a graphical installation. It stops/unregisters the service and removes only unchanged files recorded in the installation manifest. Per-user data, unknown/modified files and previous installation backups are preserved. The manual service bootstrap refuses to replace a graphical installation with a service-only payload. An administrator who changes/removes the protected maintenance script or manifest may need to repair using the installer before uninstalling.
 
@@ -18,12 +18,12 @@ Reproducible build: create a sanitized portable package using `build-windows.ps1
 ### Portable package and manual service bootstrap
 
 Extract the whole Windows package and run Install-Service.cmd. The bootstrap requests Windows UAC and calls Service.ps1 using the built-in Windows PowerShell 5.1.
-It creates a protected fixed installation at %ProgramFiles%/Moth Desktop, copies only the service and two pinned cores (plus notices), validates ACLs, registers an automatic-start own-process LocalSystem service and verifies its health. Installation alone does not start a VPN.
-For an existing 0.3.1/0.3.2/0.3.3 service, disconnect VPN first, extract the new package separately and run its Install-Service.cmd. Do not overwrite a running GUI or delete the installation directory. Close the old GUI using tray Exit, then open the new GUI after installation.
+It creates a protected fixed installation at %ProgramFiles%/Moth Desktop, copies only the service and three pinned cores, policy data and notices, validates ACLs, registers an automatic-start own-process LocalSystem service and verifies its health. Installation alone does not start a VPN.
+For an existing service-only installation (0.3.1 through 0.4.0), disconnect VPN first, extract the new package separately and run its Install-Service.cmd. Do not overwrite a running GUI or delete the installation directory. Close the old GUI using tray Exit, then open the new GUI after installation.
 
 The installer authenticates the existing service with the new IPC v2 client, checks the fixed SCM executable path, LocalSystem account and existing production ACLs, rejects active tunnels and unknown service versions, and stages a complete service/core set in an administrator-owned directory under Program Files. It verifies pinned engine hashes before stopping the service. Only then does it stop the service, rename the previous directory, promote the staged set, validate production ACLs, start the candidate and check authenticated version/protocol/core health. A failure restores the previous directory and its previous running/stopped state. User DPAPI profiles are outside these directories and are never copied, decrypted or migrated by the installer.
 
-Previous installations remain in administrator-controlled `Moth Desktop.rollback-*` directories; failed candidates remain in `Moth Desktop.stage-*.failed`. These are retained for inspection rather than recursively deleted. Reinstallation after Remove reuses the preserved installation without manual cleanup. Manual package installation requires trusting the downloaded package; checksums are integrity checks, not publisher signatures. Automatic/signed updates, downgrade protection against a malicious administrator, and crash/power-loss recovery during directory promotion are not implemented. An unsuccessful automatic recovery produces an explicit error and preserves previous files for administrator review.
+Previous installations remain in administrator-controlled `Moth Desktop.rollback-*` directories; failed candidates remain in `Moth Desktop.stage-*.failed`. These are retained for inspection rather than recursively deleted. Reinstallation after Remove reuses the preserved installation without manual cleanup. Manual package installation requires trusting the downloaded package; checksums are integrity checks, not publisher signatures. The standalone ZIP is not the signed update path. Downgrade protection against a malicious administrator and power-loss recovery during directory promotion are not guaranteed. An unsuccessful automatic recovery produces an explicit error and preserves previous files for administrator review.
 
 Manual commands in administrator PowerShell, from the extracted package:
 
@@ -43,20 +43,30 @@ The client queries SCM for RUNNING PID, own-process type and LocalSystem account
 The first server pipe uses FIRST_PIPE_INSTANCE; every instance rejects remote clients. Its DACL grants SYSTEM/admin full access, interactive users data read/write, read attributes and synchronization, excluding FILE_CREATE_PIPE_INSTANCE.
 After a bounded read, synchronous pipe impersonation obtains the actual caller SID. Low-integrity and AppContainer clients are rejected. Interactive/admin membership is required. RevertToSelf must succeed before any await or engine execution. No caller-supplied SID is trusted.
 
-Production requires the protected Program Files location, SYSTEM/Administrators ownership and no untrusted write ACLs on root, engines, service and core binaries. Reparse points are rejected. Both engine hashes are verified against compile-time pins at each launch.
+Production requires the protected Program Files location, SYSTEM/Administrators ownership and no untrusted write ACLs on root, engines, service and core binaries. Reparse points are rejected. The relevant engine hashes are verified against compile-time pins at each launch.
 
 ## IPC v2
 
-A 4-byte little-endian length precedes a JSON envelope (1..32768 bytes). Unknown fields/commands, invalid versions, malformed JSON and wrong response correlation are rejected. Frames have bounded read/write times; clients wait up to 30 seconds for a response.
-Commands: status, probe {link}, connect {link}, disconnect, tunnelStatus. No arbitrary executable, path, raw core JSON, check URL, OS command or service stop action is accepted. The service strictly re-imports exactly one link. Credential-bearing commands/buffers are zeroized at the owned IPC boundary and never implement Debug.
+A four-byte little-endian length precedes a bounded JSON envelope (1 byte to 256 KiB). Unsupported commands, invalid versions and wrong response correlation
+are rejected. The service revalidates the requested profile. Neither arbitrary
+OS commands nor raw engine configurations are run on behalf of the caller.
 
-One system connection is owned by the authenticated Windows SID, across pipe requests and GUI restarts. A different account can see the phase but cannot disconnect or replace it. A connecting operation can be cancelled by its owner. Status returns phase/ownership/error code, never a profile, endpoint or credential.
-The service accepts at most eight active requests and one probe at a time. Connection startup is bounded to 25 seconds. Successful startup requires an HTTPS 204 response sourced from the TUN address. A 500 ms monitor checks both processes; failure tears down the remaining engine and publishes failed state.
+An authenticated Windows SID owns the active connection across pipe requests
+and GUI restarts. Other accounts cannot replace it, disconnect it or retrieve
+its credentials. Connection controls require the matching session and opaque
+flow tokens. The GUI can request closure of at most 32 entries at a time.
 
 ## Networking/lifecycle limits
 
-sing-box owns the private Wintun adapter, its IPv4/IPv6 routes, DNS and dynamic WFP session. Physical adapter DNS/routes are never overwritten. Xray sockets bind to the upstream interface discovered before TUN activation, independently of sing-box. The local bridge explicitly binds loopback.
-Job Object termination and kill-on-drop contain both children on cancellation/service exit. This teardown is fail-open: there is no persistent OS kill switch. No comprehensive DNS/IPv6 leak guarantee, automatic sleep/network recovery or simultaneous-VPN compatibility is claimed. More-specific pre-existing routes/LAN and explicitly bound applications can bypass TUN.
+The VPN adapter, private routes and DNS changes are separate from physical
+adapter settings. Individual applications bound to another interface, existing
+more-specific routes and concurrent VPNs require independent checks. A local
+proxy is not system-wide routing.
+
+By default, engine teardown restores normal networking. The optional persistent
+block described below is separate and survives Disconnect or Exit. Health probes
+alone do not interrupt a session when automatic recovery is off. Check the actual
+connection status after sleep or a network switch.
 
 ## Development and evidence
 
@@ -68,11 +78,11 @@ The service/network scripts also accept `-DisposableVm` after VMware hardware de
 
 See STATUS.md for actual results; configured tests are not evidence of passing acceptance.
 
-## GUI 0.3.2 tray
+## Tray and exit
 
-The main-window close button hides to tray and preserves the running GUI and service connection. Tray Open/left-click or launching the shortcut restores the same instance. Tray Disconnect stops only the caller-owned tunnel. Exit blocks new Connect requests and confirms disconnection before ending the GUI; a pipe error retains the application unless SCM independently confirms the service is stopped/absent. The LocalSystem service itself stays installed/running for the next GUI launch. Existing 0.3.1 services support these IPC v2 commands without an upgrade.
+The main-window close button hides to tray and preserves the running GUI and service connection. Tray Open/left-click or launching the shortcut restores the same instance. Tray Disconnect stops only the caller-owned tunnel. Exit blocks new Connect requests and confirms disconnection before ending the GUI; a pipe error retains the application unless SCM independently confirms the service is stopped/absent. The LocalSystem service itself stays installed/running for the next GUI launch. Older services do not provide every 0.4.0 capability. Upgrade the full package together.
 
-## 0.3.5 optional persistent block and proxy recovery
+## Optional persistent block and proxy recovery
 
 Enable the block only after a verified owned connection. Direct routing, per-app
 splitting and LAN sharing are rejected while it is enabled. Disconnect and Exit

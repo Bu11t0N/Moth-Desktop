@@ -1,17 +1,24 @@
-# Desktop engines — 0.3.5
+# Desktop engines
 
-The exact upstream pins below are unchanged. The service selects Xray for the
-existing six profile families and sing-box for Hysteria2/salamander, TUIC v5 and
-AnyTLS. Both use a credential-authenticated loopback VLESS bridge from the TUN
-or mixed listener. Numeric upstream pinning preserves TLS SNI and transport host;
-Windows guard exceptions also identify the selected installed executable and
-LocalSystem token. No custom protocol/cryptographic implementation is added.
+Moth Desktop 0.4.0 runs the pinned upstream binaries as separate processes.
+Supported standard profiles use Xray or sing-box. Validated [Clash policy
+profiles](CLASH.md) use Mihomo and the pinned GeoIP and GeoSite data.
+The service, not the webview, constructs and validates engine configurations.
 
-New families support typed URI and strict sing-box JSON/Clash server subsets.
-Port hopping, arbitrary raw engine options, WireGuard/AmneziaWG/SSH/ShadowTLS and
-full Clash/Mihomo policy documents are not supported. Import rejects incompatible
-options. Local pinned-engine checks and real loopback TLS/password/name tests
-cover all three new families; this is not paid-provider interoperability evidence.
+## Profile compatibility
+
+- Xray handles VLESS, Trojan, VMess AEAD, supported Shadowsocks, HTTP(S),
+  SOCKS5 and the supported single-peer WireGuard format.
+- sing-box handles Hysteria2, TUIC v5 and AnyTLS. Protocol support does
+  not imply every transport, extension or provider option is accepted.
+- The WireGuard importer accepts a restricted profile, not a general
+  wg-quick script. Moth never runs interface hooks. Do not assume full
+  AmneziaWG, SSH, ShadowTLS or arbitrary engine JSON support.
+- Server extraction does not copy an entire third-party DNS or routing
+  policy. Import compatible Clash policies separately and review the preview.
+- Some Android profiles remain unsupported. 0.4.1 targets the outstanding
+  interoperability cases. Never publish keys, subscription URLs or live
+  profiles when reporting a failure.
 
 The optional mixed HTTP/SOCKS listener always authenticates. LAN binds an explicit
 private interface address and requires source-IP allowlists; the controller and
@@ -21,8 +28,6 @@ Engine counters describe routed application traffic, not billing/wire totals.
 
 The optional persistent guard is separate from engine teardown; without it the
 historical fail-open behavior below remains. See STATUS.md for native acceptance.
-
-## Earlier engine foundation
 
 ## Pinned upstream binaries and corresponding sources
 
@@ -37,7 +42,11 @@ historical fail-open behavior below remains. See STATUS.md for native acceptance
   Source archive: https://github.com/SagerNet/sing-box/archive/73bfb99ebce7923c485435e4faf8571b412065a9.tar.gz
   Upstream build definitions: `.github/workflows`, `release` and `go.mod`/`go.sum` in that revision.
 
-No source patches or custom engine builds in M1a. Exact archive and executable SHA-256
+- Mihomo 1.19.33: [upstream source](https://github.com/MetaCubeX/mihomo/tree/v1.19.33).
+  [Policy licenses and data origins](../THIRD_PARTY.md#policy-profile-assets)
+  are recorded separately. See `policy-assets.lock.json` for policy pins.
+
+The packaged upstream executables are unmodified. Exact archive and executable SHA-256
 pins are checked into `engines.lock.json`. The fetch script verifies the archive before
 extracting only the named executable, then verifies the executable independently.
 Runtime checks the executable against a manifest compiled into the Moth binary;
@@ -46,15 +55,21 @@ explicit development fetch command/CI, never on application startup.
 
 ## Runtime behavior
 
-Profiles/configuration are private Rust values. No engine path, raw JSON or arbitrary check URL is accepted from the frontend. Config travels through stdin, core output is discarded and only OS-essential environment is inherited. Every launch rechecks the executable SHA-256 pin compiled into Moth.
+The Rust layer accepts typed settings, not caller-selected engine paths or
+arbitrary privileged commands. Each launch checks the executable against the
+compiled pin. Server checks use HTTPS through a local authenticated proxy.
+They verify TLS and reject redirects without changing system routing. A
+successful request is not a system VPN connection.
 
-Probes are short-lived authenticated SOCKS5h -> Xray -> fixed HTTPS 204, with rustls certificate verification and no direct/redirect fallback. They do not change system routing.
-
-Service connections execute sing-box TUN (gVisor stack) -> UUID-authenticated local VLESS -> Xray -> selected server. The bridge explicitly binds 127.0.0.1; Xray binds the upstream physical interface. The server hostname is resolved before activation, numeric address is pinned for that connection, TLS/Reality SNI and transport host are preserved. DNS uses DoH to 1.1.1.1 through the bridge. Successful startup requires an HTTPS request sourced from 172.19.0.1, not a process-start indication.
+For ordinary VPN profiles, sing-box manages the TUN interface. gVisor is
+the default; Mixed and System are experimental. A protected loopback bridge
+connects to the upstream process. Numeric endpoint pinning preserves the TLS
+server name and transport host. VPN startup requires a routed check, not just
+a running process. DNS, IPv6 and per-app routing depend on the selected policy.
 
 The official sing-box executable embeds Wintun via sing-tun v0.7.13. No external writable wintun.dll is loaded or shipped separately. The upstream embedded loader and adapter lifecycle are linked in ARCHITECTURE.md.
 
-Config write, validation, process startup and requests have bounded timeouts. Tokio kill-on-drop plus Windows KILL_ON_JOB_CLOSE jobs own engines. Private adapter routes/DNS and dynamic WFP filters disappear with teardown. This is process containment and fail-open cleanup, not a persistent kill switch.
+Config write, validation, process startup and requests have bounded timeouts. Tokio kill-on-drop plus Windows KILL_ON_JOB_CLOSE jobs own engines. Private adapter routes/DNS and dynamic WFP filters disappear with teardown. The separate optional persistent network block is not removed by engine teardown. See [recovery](SERVICE.md).
 
 ## Verification and remaining limits
 
@@ -64,4 +79,6 @@ The native configuration matrix covers VLESS/Trojan TCP, WS, gRPC, XHTTP, Realit
 
 Android VpnService.protect is not transplanted to desktop. Separate upstream core processes avoid the Android combined-libbox qpack conflicts. Desktop shutdown is verified separately rather than assuming Android patches apply. Only isolated test server freedom outbounds permit private destinations. No engine source patches are used.
 
-Production signing, full dependency/license audit, network/sleep recovery, kill switch, native GUI acceptance and Linux service containment remain later gates. Hash-then-execute in a writable development directory does not defend against same-user malware; privileged production engines use the protected installation.
+Development directories are not trusted installation locations. Production
+engines use the protected installation. Real provider behavior, sleep/resume
+and recovery after power loss require separate tests. See [status](STATUS.md).

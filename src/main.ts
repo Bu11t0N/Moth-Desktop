@@ -9,6 +9,10 @@ import { networkSettingsHtml, bindNetworkSettings } from "./settings";
 import { backupHtml, bindBackup } from "./backup";
 import { bindClash, clashDialog, clashPanel, tryOpenClashPreview } from "./clash";
 import { libraryHtml, bindLibrary, importReviewDialogs } from "./library";
+import { providerReminders, providerSettings } from "./provider";
+import { bindServerList, clearMeasurement } from "./serverList";
+import { bindServerActions } from "./serverActions";
+import { bindServerImport } from "./serverImport";
 import { isClientLink } from "./clientLinks";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
@@ -18,7 +22,6 @@ import {
   exitApp,
   empty,
   native,
-  probe,
   serviceStatus,
   tunnel,
   type ServiceHealth,
@@ -49,10 +52,6 @@ let serviceAvailable = false;
 let vpnMessage = native
   ? "Проверяем службу VPN…"
   : "Открой настольное приложение";
-const probeResults = new Map<string, string>();
-let probingId: string | null = null;
-let bulkChecking=false;
-let bulkCancel=false;
 
 const icons = {
   diagnostics: '<path d="M4 5h16v14H4zM8 9h8M8 13h5"/>',
@@ -79,6 +78,33 @@ export const escapeHtml = (text: string) =>
         c
       ]!,
   );
+
+// Status polls must never discard an in-progress proxy edit or steal focus.
+function refreshView() {
+  if (app.querySelector("dialog[open]")) {
+    vpnRenderPending=true;
+    return;
+  }
+  vpnRenderPending=false;
+  const form=app.querySelector<HTMLFormElement>("[data-proxy-form]");
+  const draft=form ? new FormData(form) : null;
+  const field=document.activeElement;
+  const focused=field instanceof HTMLElement && form?.contains(field) ? field.getAttribute("name") : null;
+  const position=field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.selectionStart : null;
+  render();
+  const next=app.querySelector<HTMLFormElement>("[data-proxy-form]");
+  if (!draft || !next) return;
+  for (const control of Array.from(next.elements)) {
+    if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)) continue;
+    if (control instanceof HTMLInputElement && control.type==="checkbox") control.checked=draft.has(control.name);
+    else if (draft.has(control.name)) control.value=String(draft.get(control.name));
+    if (control.name===focused) {
+      control.focus({preventScroll:true});
+      if (position!==null && (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement))
+        control.setSelectionRange(position,position);
+    }
+  }
+}
 
 function render() {
   applyPreferences(app,state.settings);
@@ -131,7 +157,7 @@ function render() {
     <main><header><div class="breadcrumb">MOTH DESKTOP <span>/</span> ${page === "home" ? "ОБЗОР" : page === "servers" ? "СЕРВЕРЫ" : page === "activity" ? "СТАТИСТИКА" : page === "diagnostics" ? "ДИАГНОСТИКА" : page === "about" ? "О ПРИЛОЖЕНИИ" : "НАСТРОЙКИ"}</div><span class="build-badge">${escapeHtml(state.version)}</span></header>
     ${!native ? '<div class="preview-note">Просмотр интерфейса в браузере. Профили и подключение доступны только в настольном приложении.</div>' : ""}
     ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ""}
-    ${guardBanner()}<section class="content">
+    ${guardBanner()}${page === "home" ? providerReminders(state) : ""}<section class="content">
     ${
       page === "home"
         ? `
@@ -147,17 +173,16 @@ function render() {
       <div class="bottom-note">${icon("shield")}<p><strong>Хранение профилей</strong><span>Профили защищены хранилищем учётной записи. Без аналитики и облачной синхронизации.</span></p></div>
     `
         : page === "servers"
-          ? libraryHtml(state, {busy, active, probingId, results:probeResults, icon:icon("servers")}) + clashPanel(state, active, vpn.ownedByCaller)
+          ? libraryHtml(state, {busy, active, icon:icon("servers")}) + clashPanel(state, active, vpn.ownedByCaller)
           : page === "activity" ? trafficHtml()
-          : page === "diagnostics" ? `${diagnosticsHtml()}<article class="settings-card"><h2>Служба VPN</h2><div class="setting"><span>Системный VPN</span><strong>${state.capabilities.systemTunnel && serviceAvailable && serviceHealth?.protocol === 2 && serviceHealth.systemTunnel && serviceHealth.engines.length > 0 && serviceHealth.engines.every((e) => e.available) ? "Доступен через службу" : "Не подтверждён"}</strong></div><p class="muted" role="status" aria-label="Состояние службы">${escapeHtml(serviceMessage)}</p>${serviceHealth ? `<div class="setting"><span>Протокол управления</span><strong>${serviceHealth.protocol === 2 ? "Совместим · IPC 2" : "Несовместим"}</strong></div>${serviceHealth.engines.map((e) => `<div class="setting"><span>Ядро службы: ${escapeHtml(e.name)}</span><strong>${escapeHtml(e.version)} · ${e.available ? "Проверено" : "Недоступно"}</strong></div>`).join("")}` : ""}<button class="button subtle service-refresh" ${serviceChecking ? "disabled" : ""}>${serviceChecking ? "Проверяем…" : "Проверить связь со службой"}</button><p class="muted">Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.3.8). ${installationHint}</p></article>`
+          : page === "diagnostics" ? `${diagnosticsHtml()}<article class="settings-card"><h2>Служба VPN</h2><div class="setting"><span>Системный VPN</span><strong>${state.capabilities.systemTunnel && serviceAvailable && serviceHealth?.protocol === 2 && serviceHealth.systemTunnel && serviceHealth.engines.length > 0 && serviceHealth.engines.every((e) => e.available) ? "Доступен через службу" : "Не подтверждён"}</strong></div><p class="muted" role="status" aria-label="Состояние службы">${escapeHtml(serviceMessage)}</p>${serviceHealth ? `<div class="setting"><span>Протокол управления</span><strong>${serviceHealth.protocol === 2 ? "Совместим · IPC 2" : "Несовместим"}</strong></div>${serviceHealth.engines.map((e) => `<div class="setting"><span>Ядро службы: ${escapeHtml(e.name)}</span><strong>${escapeHtml(e.version)} · ${e.available ? "Проверено" : "Недоступно"}</strong></div>`).join("")}` : ""}<button class="button subtle service-refresh" ${serviceChecking ? "disabled" : ""}>${serviceChecking ? "Проверяем…" : "Проверить связь со службой"}</button><p class="muted">Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.4.0). ${installationHint}</p></article>`
           : page === "about" ? aboutHtml(state)
           : `<div class="page-heading"><div><p class="eyebrow">ПАРАМЕТРЫ</p><h1>Настройки</h1><p class="muted">Соединение, защита и поведение приложения</p></div></div>
-      ${autostartHtml()}${proxyHtml(state)}${guardHtml()}${networkSettingsHtml(state)}${backupHtml()}`
+      ${autostartHtml()}${proxyHtml(state)}${guardHtml()}${providerSettings(state)}${networkSettingsHtml(state)}${backupHtml()}`
     }
     </section><footer><span>MOTH · OPEN SOURCE</span><button class="button subtle app-quit" ${native ? "" : "disabled"}>${guardEnabled()?"Выйти, сохранить блокировку":"Выйти"}</button></footer></main></div>
     <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ИМПОРТ</p><h2>Добавить серверы</h2></div><button type="button" class="close" aria-label="Закрыть">×</button></div><label for="server-links">Ссылки серверов</label><textarea id="server-links" required rows="6" autocomplete="off" spellcheck="false" placeholder="vless://… или trojan://…"></textarea><p class="dialog-help">По одной ссылке на строку, Base64-список, Clash YAML или поддерживаемый JSON. Для URL провайдера используйте «Добавить подписку».</p><p class="dialog-help">Ссылки Moth, v2rayNG, Happ, Hiddify и sing-box откроются для подтверждения.</p><p id="import-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button subtle close">Отмена</button><button class="button" type="submit">Импортировать</button></div></form></dialog>
-    ${importReviewDialogs()}
-    <dialog id="delete-dialog"><form method="dialog"><h2>Удалить сервер?</h2><p>Он исчезнет из локального списка.</p><div class="dialog-actions"><button class="button subtle" value="cancel">Отмена</button><button class="button" value="delete">Удалить</button></div></form></dialog>`;
+    ${importReviewDialogs()}`;
   applyPreferences(app,state.settings);
   app.insertAdjacentHTML("beforeend", clashDialog());
   bindClash(app, (next) => { state = next; page = "servers"; render(); }, (next) => {
@@ -179,16 +204,10 @@ function render() {
     (e) => { error = message(e); render(); },
     (next) => { state = next; page = "servers"; error = ""; render(); },
   );
-  const bulk=app.querySelector<HTMLButtonElement>("[data-probe-all]");
-  const cancelBulk=app.querySelector<HTMLButtonElement>("[data-probe-cancel]");
-  if(cancelBulk){cancelBulk.hidden=!bulkChecking;cancelBulk.onclick=()=>{bulkCancel=true;};}
-  if(bulk) bulk.onclick=async()=>{
-    if(bulkChecking||probingId)return;
-    const ids=Array.from(app.querySelectorAll<HTMLButtonElement>("[data-probe]")).map(b=>b.dataset.probe!);
-    bulkChecking=true;bulkCancel=false;
-    try{for(const id of ids){if(bulkCancel)break;probingId=id;render();try{const result=await probe(id);if(result.profileId===id)probeResults.set(id,`HTTPS · ${result.latencyMs} мс`);}catch(e){probeResults.set(id,message(e));}}}
-    finally{bulkChecking=false;probingId=null;render();}
-  };
+  bindServerList(app, state, render, (next) => { state = next; render(); },
+    () => !busy && !vpnBusy && (vpn.phase === "disconnected" || (vpn.phase === "failed" && !vpn.ownedByCaller)),
+    (e) => { error = message(e); render(); },
+  );
   app.querySelector<HTMLAnchorElement>(".brand")!.onclick = (e) => {
     e.preventDefault();
     page = "home";
@@ -209,25 +228,6 @@ function render() {
         page = b.dataset.page as typeof page;
         error = "";
         render();
-      }),
-  );
-  app.querySelectorAll<HTMLButtonElement>("[data-probe]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const id = b.dataset.probe!;
-        if (probingId || busy) return;
-        probingId = id;
-        render();
-        try {
-          const result = await probe(id);
-          if (result.profileId === id)
-            probeResults.set(id, `HTTPS · ${result.latencyMs} мс`);
-        } catch (e) {
-          probeResults.set(id, message(e));
-        } finally {
-          probingId = null;
-          render();
-        }
       }),
   );
   const serviceButton =
@@ -286,6 +286,13 @@ function render() {
       }
     };
   const dialog = app.querySelector<HTMLDialogElement>("#import-dialog")!;
+  bindServerImport(dialog);
+  bindServerActions(app, state, busy, active, (next, clearProbe) => {
+    if (clearProbe) clearMeasurement(clearProbe);
+    state = next;
+    error = "";
+    render();
+  });
   app
     .querySelectorAll<HTMLButtonElement>("[data-import]")
     .forEach((b) => (b.onclick = () => dialog.showModal()));
@@ -331,17 +338,6 @@ function render() {
     .forEach(
       (b) => (b.onclick = () => run("select_server", { id: b.dataset.select })),
     );
-  app.querySelectorAll<HTMLButtonElement>("[data-delete]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        const d = app.querySelector<HTMLDialogElement>("#delete-dialog")!;
-        d.showModal();
-        d.onclose = () => {
-          if (d.returnValue === "delete")
-            void run("remove_server", { id: b.dataset.delete });
-        };
-      }),
-  );
 }
 const message = (e: unknown) =>
   e instanceof Error
@@ -453,8 +449,7 @@ async function refreshVpn() {
       ]) ||
     vpnRenderPending
   ) {
-    vpnRenderPending = !!app.querySelector("dialog[open]");
-    if (!vpnRenderPending) render();
+    refreshView();
   }
 }
 let refreshing = false;
@@ -463,7 +458,7 @@ setInterval(async () => {
   refreshing = true;
   try {
     await refreshVpn();
-    if(await refreshGuard()){if(!app.querySelector("dialog[open]"))render();}
+    if(await refreshGuard()) refreshView();
   } finally {
     refreshing = false;
   }
@@ -476,4 +471,4 @@ if (native) {
   }).catch(() => {});
 }
 
-if(native)void listen("moth-library-changed",async()=>{try{state=await call("get_snapshot");if(!app.querySelector("dialog[open]"))render();}catch(e){error=message(e);}});
+if(native)void listen("moth-library-changed",async()=>{try{state=await call("get_snapshot");refreshView();}catch(e){error=message(e);}});

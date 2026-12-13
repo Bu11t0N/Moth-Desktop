@@ -1,16 +1,18 @@
 {
   "generator": "cargo-about 0.9.3",
   "inputs": {
-    "Cargo.lock": "28691bd03b679f9231fd4f2ed4d2a148ee354740004819ba25e77a51aeb5858e",
-    "package-lock.json": "5b50fdbcb03a4620c18a8475787eae2abdd1dbeadffda4659db637d38441373a",
+    "Cargo.lock": "c918596cd7aa1a296fcb6cf44294a305cd489d584fe79c8b7ec98bba4738c6dd",
+    "package-lock.json": "d7cb539faf9e1796e2d6d6decec40c48fc15a5d3d58a36130f6d4a93b88687dc",
     "about.toml": "8a0a4180ee326c6c7115decc89df4a41f370cee09d3818d2963269bcd2f790bf",
     "packaging/licenses.hbs": "0a12954318f78c424f9a99155d5206ac6c6ad9a79f3c3d09d6b1c2697ecd31f1"
   },
   "outputs": {
-    "licenses/Rust-dependencies.html": "54332ddbfd0774f414c38b60ee064b77d0cf48a4d1371fd5dd793ada1c3b13f4",
-    "licenses/tauri-api-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d"
+    "licenses/Rust-dependencies.html": "f4bfe0f86b0c59652f00179bb790b0f2bbdc9b00a842a095d33b93960bdb282e",
+    "licenses/tauri-api-MIT.txt": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
+    "licenses/jsqr-Apache-2.0.txt": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
   },
   "javascript": {
-    "@tauri-apps/api": "2.12.4"
+    "@tauri-apps/api": "2.12.4",
+    "jsqr": "1.4.0"
   }
 }

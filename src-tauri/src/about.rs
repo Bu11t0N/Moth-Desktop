@@ -27,9 +27,14 @@ pub fn license_document(kind: LicenseKind) -> Document {
             text: include_str!("../../licenses/Rust-dependencies.html"),
         },
         LicenseKind::JavaScript => Document {
-            name: "Moth-Tauri-API-MIT.txt",
+            name: "Moth-JavaScript.txt",
             mime: "text/plain",
-            text: include_str!("../../licenses/tauri-api-MIT.txt"),
+            text: concat!(
+                "@tauri-apps/api\n",
+                include_str!("../../licenses/tauri-api-MIT.txt"),
+                "\njsQR 1.4.0 (https://github.com/cozmo/jsQR)\n",
+                include_str!("../../licenses/jsqr-Apache-2.0.txt"),
+            ),
         },
         LicenseKind::ThirdParty => Document {
             name: "Moth-third-party.txt",

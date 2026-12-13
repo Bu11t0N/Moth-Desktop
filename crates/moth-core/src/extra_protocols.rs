@@ -20,7 +20,9 @@ fn dec(text: &str) -> Result<String, &'static str> {
         .map_err(|_| "Неверная кодировка ссылки")
 }
 fn name(text: &str, host: &str) -> Result<String, &'static str> {
-    let s = dec(text)?;
+    plain_name(dec(text)?, host)
+}
+fn plain_name(s: String, host: &str) -> Result<String, &'static str> {
     let s = if s.is_empty() { host.into() } else { s };
     if s.chars().any(char::is_control) || s.chars().count() > 160 {
         return Err("Некорректное имя сервера");
@@ -258,7 +260,7 @@ pub(crate) fn vmess(text: &str) -> Result<Profile, &'static str> {
     }
     Ok(Profile {
         id: Uuid::new_v4(),
-        name: name(&v("ps"), &host)?,
+        name: plain_name(v("ps"), &host)?,
         host,
         port,
         protocol: Protocol::Vmess,
@@ -269,6 +271,7 @@ pub(crate) fn vmess(text: &str) -> Result<Profile, &'static str> {
         options: ProxyOptions {
             method,
             username: String::new(),
+            peer: None,
             native: None,
         },
     })
@@ -363,16 +366,16 @@ pub(crate) fn share(profile: &Profile) -> Result<String, &'static str> {
         .map_err(|_| "Некорректный порт")?;
     if profile.protocol == Protocol::Shadowsocks {
         url.set_username(
-            &STANDARD_NO_PAD.encode(format!("{}:{}", profile.options.method, profile.credential)),
+            &URL_SAFE_NO_PAD.encode(format!("{}:{}", profile.options.method, profile.credential)),
         )
         .map_err(|_| "Некорректный профиль")?;
     } else if !profile.options.username.is_empty() {
-        url.set_username(&profile.options.username)
+        url.set_username(&crate::share::component(&profile.options.username))
             .map_err(|_| "Некорректный логин")?;
-        url.set_password(Some(&profile.credential))
+        url.set_password(Some(&crate::share::component(&profile.credential)))
             .map_err(|_| "Некорректный пароль")?;
     }
-    url.set_fragment(Some(&profile.name));
+    url.set_fragment(Some(&crate::share::component(&profile.name)));
     if profile.protocol == Protocol::Http {
         if let Tls::Tls {
             server_name,

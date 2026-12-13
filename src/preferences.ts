@@ -9,7 +9,7 @@ const en: Record<string, string> = {
   "Соединение, защита и поведение приложения": "Connection, protection and application behavior",
   "Статистика": "Traffic",
   "СТАТИСТИКА": "TRAFFIC",
-  "Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.3.8).": "VPN requires the Moth IPC 2 service (0.3.1–0.3.8); Clash policies need 0.3.6 or later.",
+  "Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.4.0).": "VPN requires the Moth IPC 2 service (0.3.1–0.4.0); Clash policies need 0.3.6 or later.",
   "Автовосстановление включается отдельно в настройках.": "Automatic recovery is enabled separately in settings.",
   "Туннель проверен · kill switch включён": "Tunnel verified · kill switch is on",
   "Туннель проверен · kill switch не подтверждён": "Tunnel verified · kill switch is unverified",
@@ -348,6 +348,16 @@ const en: Record<string, string> = {
     "Another subscription refresh is still running",
   "Подписка не загружена: сеть, сертификат или таймаут":
     "Subscription download failed: network, certificate or timeout",
+  "Ошибка TLS или проверки сертификата подписки": "Subscription TLS or certificate validation failed",
+  "Не удалось определить адрес сервера подписки через DNS": "DNS could not resolve the subscription host",
+  "Истекло время ожидания ответа подписки": "The subscription request timed out",
+  "Не удалось установить сетевое соединение с сервером подписки": "Could not connect to the subscription server",
+  "После замены ссылки разрешите передачу данных отдельно": "Grant device access separately after changing the URL",
+  "Некорректное перенаправление подписки": "Invalid subscription redirect",
+  "Нет адреса перенаправления": "Missing redirect URL",
+  "Некорректный URL подписки": "Invalid subscription URL",
+  "User-Agent должен содержать печатные ASCII-символы": "User-Agent must use printable ASCII characters",
+  "Счётчик обновлений исчерпан": "The refresh counter has reached its limit",
   "Сервис подписки вернул ошибку. Последний рабочий список сохранён":
     "The subscription service returned an error. The last working list was preserved",
   "Доступ к подписке отклонён. Проверьте ссылку и регистрацию устройства у провайдера":
@@ -379,6 +389,9 @@ const en: Record<string, string> = {
   "Ответ подписки должен быть в UTF-8":
     "The subscription response must be UTF-8",
   "Сервер не найден": "Server not found",
+  "Некорректный фильтр серверов": "Invalid server filter",
+  "Сервер больше не подходит для автовыбора": "This server is no longer eligible for automatic selection",
+  "Для автопереключения выберите доступный по фильтру сервер вне архива": "For failover, select a non-archived server that matches your filter",
   Строка: "Line",
   "Не удалось выполнить действие с VPN": "Could not perform the VPN action",
   "Служба уже выполняет действие; дождитесь завершения":

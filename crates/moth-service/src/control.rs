@@ -80,10 +80,16 @@ pub async fn dispatch(
             Command::ProxyAccess {} | Command::NativeRoute {} => Reply::Failure {
                 code: ErrorCode::Unsupported,
             },
-            Command::Traffic {} if !development => tunnel.traffic(caller).await,
-            Command::Traffic {} => Reply::Failure {
-                code: ErrorCode::Unsupported,
-            },
+            Command::Traffic {} if !development => tunnel.traffic(caller, false).await,
+            Command::InspectFlows {} if !development => tunnel.traffic(caller, true).await,
+            Command::CloseFlows { session, tokens } if !development => {
+                tunnel.close_flows(caller, session, tokens).await
+            }
+            Command::Traffic {} | Command::InspectFlows {} | Command::CloseFlows { .. } => {
+                Reply::Failure {
+                    code: ErrorCode::Unsupported,
+                }
+            }
             Command::GuardStatus {} if !development => tunnel.guard_status(caller).await,
             Command::SetGuard { enabled } if !development => {
                 tunnel.set_guard(caller, *enabled).await
@@ -214,8 +220,11 @@ pub async fn dispatch(
                                 )) => Reply::Failure {
                                     code: ErrorCode::EngineUnavailable,
                                 },
-                                _ => Reply::Failure {
-                                    code: ErrorCode::ProbeFailed,
+                                Ok(Err(error)) => Reply::Failure {
+                                    code: error.probe_code(),
+                                },
+                                Err(_) => Reply::Failure {
+                                    code: ErrorCode::ProbeTimeout,
                                 },
                             }
                         }

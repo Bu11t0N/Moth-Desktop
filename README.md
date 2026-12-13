@@ -1,66 +1,82 @@
-# Moth Desktop — Мотылёк
+# Moth Desktop
 
-Windows-first desktop companion to [Moth for Android](https://github.com/Bu11t0N/Moth).
-Rust domain/platform layers and a Tauri 2 + TypeScript interface for Windows x64 and Ubuntu 24.04 x64.
+**English** · [Русский](README.ru.md)
 
-**0.3.8** adds paste-and-review import links from Moth, v2rayNG, Happ,
-Hiddify and sing-box. Paste one into Add server or Add subscription;
-Moth shows what will be imported before saving or downloading anything.
-[Download packages](https://github.com/Bu11t0N/Moth-Desktop/releases).
-The previous release is [0.3.7](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.3.7).
+Moth Desktop is the Windows and Ubuntu client for [Moth](https://github.com/Bu11t0N/Moth).
+Connect through a system VPN or run an authenticated HTTP/SOCKS proxy for selected
+applications. You need your own server or subscription.
 
-## Implemented
+[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.0/Moth-0.4.0-windows-x64-setup.exe) · [Ubuntu 24.04 x64 package](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.0/Moth-0.4.0-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
 
-- Typed URI/Base64 and supported sing-box/Xray JSON/Clash server extraction;
-  VLESS/Trojan, VMess AEAD, Shadowsocks AEAD/2022, SOCKS5/HTTP(S), Hysteria2,
-  TUIC v5 and AnyTLS. Unknown or lossy options reject an import atomically.
-- Bounded subscriptions, origin-scoped optional device consent, provider metadata,
-  scheduled/VPN-only refresh, library search/favorites and real sequential probes.
-- Windows DPAPI and password-protected Linux Secret Service; credential-free UI
-  summaries and encrypted portable backups with compatible Android v1 migration.
-- Pinned Xray 26.10.21 and sing-box 1.12.25 with compiled executable hashes.
-  Configurations use private stdin; engine logs are suppressed.
-- Authenticated per-account service lifecycle, real TUN/DNS startup verification,
-  routing/DNS/MTU/IPv6/per-app policies and optional recovery/health/failover.
-- Optional persistent owned WFP/nftables block, retained after Disconnect/Exit,
-  with explicit release and administrator recovery. See [recovery](docs/SERVICE.md).
-- Authenticated HTTP/SOCKS proxy-only mode, optional TUN sharing and explicit
-  private-interface LAN allowlists. Proxy mode is distinct from system VPN.
-  Per-user OS proxy changes have protected ownership restoration.
-- Actual engine traffic/connections, opt-in bounded history, typed diagnostic
-  preview/export, Settings/Diagnostics/About/licenses, Russian/English and themes.
-- Native tray/single instance, separate ordinary-user login startup, staged
-  Windows NSIS/ZIP and Ubuntu Debian installation, signed in-app updates.
+## What's new in 0.4.0
 
-On Windows, install the complete 0.3.8 setup package (GUI, service and pinned
-engines), not the desktop executable alone. Clash policies require service
-0.3.6 or later. Basic IPC v2 connection commands remain compatible with
-older services; that does not enable newer policy features.
-No full Android/Clash/Mihomo/provider equivalence or universal power-loss/boot
-guarantee is claimed. Proxy mode serves configured applications only. External
-OS edits are preserved; check/restore the OS proxy after a crash before removal.
-Linux support is limited to documented Ubuntu 24.04 x64 systemd-resolved and
-Secret Service configurations. See [engines](docs/ENGINES.md),
-[Linux support](docs/LINUX.md) and [updates](docs/UPDATES.md).
+- Transfer a supported server using a QR image or link. Rename it, or make a personal copy and edit the supported JSON fields without replacing a subscription entry.
+- Review subscription changes, expiry and remaining traffic. Choose a default User-Agent or override it per subscription. Device data requires permission for the specific source.
+- Filter a group, test the servers and select the fastest fresh response. A manual selection takes precedence over a pending automatic check.
+- Import and export text routing rules. View connections grouped by application and close selected connections when the engine supports it.
+- Failed health checks no longer tear down a working tunnel when automatic recovery is off.
 
-## Pasting a client import link
+**Android compatibility is partial.** Some servers accepted on Android still cannot
+be imported or connected on Desktop. Extending support for those profiles is the
+focus of 0.4.1. See the [changelog](CHANGELOG.md) and [engine limits](docs/ENGINES.md).
 
-Paste one link into **Add server** or **Servers → Add subscription**. Check
-the HTTPS provider address or server endpoints before confirming. To avoid a
-direct provider request, select **Refresh only through my active VPN** before
-saving. Cancelling the preview does not save or download anything.
+## Install or upgrade
 
-Supported wrappers: Moth (`import-sub`, `add-sub`, `subscription`, `import`),
-v2rayNG (`install-sub`, `install-config`), Happ (`add/`), Hiddify (`import/`)
-and sing-box (`import-remote-profile`). Use percent-encoding for nested query
-values. One wrapper can contain an HTTPS subscription or compatible server
-links, not an arbitrary engine configuration. This is paste support only:
-it does not change OS link handlers or start the VPN.
+Back up your library with a password before upgrading. Disconnect and quit Moth
+from the tray. Do not remove your existing profile.
 
-## Develop
+- **Windows x64:** install Microsoft Edge WebView2 Runtime if needed. Run the
+  setup executable, approve installation of the service and open Moth Desktop
+  from Start. The installer includes the app, service, maintenance helper, Xray,
+  sing-box, Mihomo and policy data. Do not replace only the GUI executable.
+  The ZIP has a separate [manual service setup](docs/SERVICE.md); use the full
+  installer for in-app updates.
+- **Ubuntu 24.04 x64:** in the download directory, run
+  `sudo apt install ./Moth-0.4.0-linux-x64.deb`. Open Moth Desktop from the app
+  menu. Requires systemd, systemd-resolved and an unlocked, password-protected
+  Secret Service keyring. See [Linux setup](docs/LINUX.md).
 
-Install Node.js 22.12+ and stable Rust (MSVC target on Windows), Microsoft C++ Build Tools and WebView2.
-See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+The built-in updater verifies signed metadata and package signatures. These
+are **not Windows Authenticode**. For a manual download, compare the SHA-256
+with the release's `SHA256SUMS`. See [updates](docs/UPDATES.md).
+
+## First connection
+
+1. Open **Servers**. Add a supported URI, file or QR image, or choose **Add subscription**.
+   For a client import link, review the server or HTTPS source before confirming.
+   Pasting a link does not change OS link handlers.
+2. Select the server. An optional HTTPS check measures the request through the
+   server, not ICMP ping. A successful check alone does not turn on the VPN.
+3. Connect in VPN mode for system routing or in proxy mode for apps configured
+   to use that proxy. Verify the mode shown in the status panel.
+
+QR codes and server links can contain credentials. Share them only with trusted
+recipients. The Windows library uses account-bound DPAPI; copying its files to
+another account is not a portable backup. Use the encrypted export instead.
+
+## Supported profiles and limits
+
+Moth accepts supported URI and Base64 lists, selected sing-box and Xray JSON,
+and a [validated subset of Clash policies](docs/CLASH.md). Protocol support
+includes VLESS, Trojan, VMess AEAD, Shadowsocks AEAD/2022, HTTP(S), SOCKS5,
+Hysteria2, TUIC v5, AnyTLS and single-peer WireGuard. Not every transport or
+option within these families is supported. A full AmneziaWG implementation
+and arbitrary engine configurations are not included.
+
+If an import fails, check the protocol and transport first. For a report,
+include the app version and the error text with private details removed.
+Never post subscription URLs, keys, QR images or unredacted profiles.
+
+The optional persistent network block remains active after Disconnect or Exit.
+Use **Settings → Release Moth network block** to restore normal access.
+See [service and recovery](docs/SERVICE.md) before uninstalling. A proxy covers
+only configured apps. No guarantee is made for concurrent VPNs or every network
+change, sleep or power-loss scenario.
+
+## Development
+
+Use Node.js 22.12+, stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+On Windows use the MSVC Rust target, Microsoft C++ Build Tools and WebView2.
 
 ```sh
 npm ci
@@ -68,61 +84,26 @@ npm run engines:fetch
 npm run desktop:dev
 ```
 
+`npm run dev` is a browser-only preview. It cannot store a library or connect.
+The Rust domain and platform crates are independent of Tauri. The native adapter
+lives in `src-tauri/`, the interface in `src/`, and the service, engine, IPC and
+update components in `crates/`. See [architecture](docs/ARCHITECTURE.md).
+
 ```sh
-cargo test --workspace
-npm run engines:test
-cargo test -p moth-ipc -p moth-service
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+npm run engines:test
 npm run build
+npx playwright install chromium
 npm test
-./scripts/build-windows.ps1
+python scripts/license-notices.py
 ```
 
-`npm run dev` opens a browser-only UI preview: no persistence, fake servers or simulated connection.
-`npm test` requires Playwright Chromium (`npx playwright install chromium`). Tests exercise the UI;
-Rust tests cover parsing, configuration, library invariants and Windows DPAPI.
-`npm run engines:test` additionally runs the real engines against a local-only VLESS server,
-checks incorrect credentials and validates the 10-row configuration matrix. These checks
-are run on both Windows and Linux in CI; they never modify host routes, DNS or firewall.
-
-On Servers, **Проверить сервер** requests `https://cp.cloudflare.com/generate_204` through
-the selected server. DNS for that request is delegated through SOCKS5h. HTTPS certificates
-are verified, redirects are rejected, no direct fallback is used. The displayed time covers
-the request (including upstream setup), excludes local core startup and is not ICMP ping.
-Success does not enable VPN protection. See [engine details and limitations](docs/ENGINES.md).
-
-Debug builds accept `MOTH_DEV_DATA_DIR` to isolate test profiles. Release builds ignore it.
-Normal Windows data lives in Tauri's local application-data directory for `org.mothvpn.desktop`.
-DPAPI is bound to the Windows account; copying the encrypted file is not a portable backup.
-Corrupt/undecryptable storage causes an explicit startup failure and is never overwritten automatically.
-
-## Project
-
-```
-crates/moth-core/       UI-independent profiles, import and config generation
-crates/moth-platform/   Windows DPAPI and Linux Secret Service storage
-crates/moth-engine/     Verified core processes, config validation and server probes
-crates/moth-ipc/        Authenticated Windows pipe/Linux socket and maintenance leases
-crates/moth-service/    Windows SCM/Linux systemd daemon and bounded engine lifecycle
-crates/moth-update/     Shared signed metadata/package verification
-crates/moth-maintenance/ Fixed privileged signed-package installation
-src-tauri/             Tauri adapter and narrowly scoped IPC commands
-src/                   Local-only desktop interface
-docs/                  Specification, architecture and progress
-tests/                 Browser UI checks
-```
-
-The domain/platform crates do not depend on Tauri. A later Iced frontend can reuse them;
-shipping two frontends is outside the first release. No Android repository files are changed.
-
-## Windows service installation and update
-
-The graphical NSIS installer installs the full GUI/service/core package with shortcuts and uninstall support. Its GUI requires Microsoft WebView2 Runtime and runs without elevation. Full graphical installation is required for in-app updates.
-The fully extracted development ZIP also includes `moth-service.exe` and `Service.ps1`.
-Run Install-Service.cmd to install or update the service and pinned engines. Disconnect VPN and close the previous GUI using tray Exit first. See [installation, automatic rollback and limitations](docs/SERVICE.md).
-SCM/network acceptance runs only on disposable Windows CI or an explicitly selected VMware clone. `-DisposableVm` checks VMware hardware before enabling the debug/test drivers. Never run these tests on a normal workstation.
+Local tests do not establish native installation or system VPN acceptance. Run
+privileged service, routing, firewall and DNS tests only in a [disposable VM](docs/TUN-ACCEPTANCE.md).
+See [verification history](docs/STATUS.md) and [Windows packaging](docs/SERVICE.md).
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).
+[GPL-3.0-or-later](LICENSE) · [Third-party notices](THIRD_PARTY.md)

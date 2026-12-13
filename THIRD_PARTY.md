@@ -1,7 +1,7 @@
 # Third-party notices
 
 This project is related to [Moth Android](https://github.com/Bu11t0N/Moth), GPL-3.0-or-later.
-Android behavior and backup formats are references; this preview implements new Rust/TS code.
+The desktop client implements compatible subsets of Android profile and backup formats in Rust and TypeScript.
 
 Direct dependencies include Tauri (MIT/Apache-2.0), Serde/serde_json (MIT/Apache-2.0),
 uuid (MIT/Apache-2.0), url (MIT/Apache-2.0), base64 (MIT/Apache-2.0), percent-encoding
@@ -9,7 +9,7 @@ uuid (MIT/Apache-2.0), url (MIT/Apache-2.0), base64 (MIT/Apache-2.0), percent-en
 (MIT/Apache-2.0), tempfile (MIT/Apache-2.0), TypeScript (Apache-2.0), Vite (MIT)
 and Playwright (Apache-2.0), Prettier (MIT). Cargo.lock and package-lock.json pin resolved dependencies.
 
-Development packages now include unmodified official Xray 26.10.21 (MPL-2.0) and
+Desktop packages include unmodified official Xray 26.10.21 (MPL-2.0) and
 sing-box 1.12.25 (GPL-3.0-or-later) executables. Versions, exact archive/executable
 hashes and source locations are in `engines.lock.json`; full source revisions and
 build references are in [docs/ENGINES.md](docs/ENGINES.md). Source is publicly available
@@ -25,8 +25,9 @@ resolved dependencies are pinned in Cargo.lock. The engine source trees include 
 go.mod/go.sum and upstream build configuration for the transitive Go dependency graph.
 The complete locked Rust runtime graph for Windows x64 and Linux x64 is included
 in `licenses/Rust-dependencies.html`, generated with cargo-about 0.9.3, `about.toml`
-and `packaging/licenses.hbs`. The bundled JavaScript runtime is @tauri-apps/api;
-its notice is in `licenses/tauri-api-MIT.txt`. `licenses/dependency-inventory.json`
+and `packaging/licenses.hbs`. The bundled JavaScript dependencies are @tauri-apps/api
+(`licenses/tauri-api-MIT.txt`) and jsQR 1.4.0 for local image decoding
+(`licenses/jsqr-Apache-2.0.txt`). `licenses/dependency-inventory.json`
 records source-lock/configuration and output hashes; `python scripts/license-notices.py`
 checks them. To regenerate after dependency changes, run `npm ci`, then
 `python scripts/license-notices.py generate PATH_TO_CARGO_ABOUT_0_9_3`.

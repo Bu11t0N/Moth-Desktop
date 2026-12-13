@@ -277,9 +277,9 @@ pub(crate) fn share(profile: &Profile) -> Result<String, &'static str> {
         Some(NativeProtocolOptions::Tuic { uuid, .. }) => format!("{uuid}:{}", profile.credential),
         _ => profile.credential.clone(),
     };
-    url.set_username(&credentials)
+    url.set_username(&crate::share::component(&credentials))
         .map_err(|_| "Некорректные данные доступа")?;
-    url.set_fragment(Some(&profile.name));
+    url.set_fragment(Some(&crate::share::component(&profile.name)));
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("sni", server_name);
@@ -316,7 +316,7 @@ pub(crate) fn share(profile: &Profile) -> Result<String, &'static str> {
             _ => return Err("Параметры не соответствуют протоколу"),
         }
     }
-    let result = url.to_string();
+    let result = url.to_string().replace('+', "%20");
     let parsed = parse(&result)?;
     if !profile.same_server(&parsed) {
         return Err("Параметры профиля нельзя перенести без потери");
@@ -453,9 +453,13 @@ pub(crate) fn document(v: &Value, clash: bool) -> Result<Profile, &'static str> 
     } else {
         field("password")?
     };
-    url.set_username(&credential)
+    url.set_username(&crate::share::component(&credential))
         .map_err(|_| "Некорректные данные доступа")?;
-    url.set_fragment(Some(&field(if clash { "name" } else { "tag" })?));
+    url.set_fragment(Some(&crate::share::component(&field(if clash {
+        "name"
+    } else {
+        "tag"
+    })?)));
     let mut q = Vec::<(String, String)>::new();
     let mut add = |key: &str, value: String| {
         if !value.is_empty() {

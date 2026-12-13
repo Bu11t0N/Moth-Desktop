@@ -13,6 +13,8 @@ pub enum Protocol {
     Hysteria2,
     Tuic,
     AnyTls,
+    WireGuard,
+    AmneziaWg,
 }
 
 impl Protocol {
@@ -27,6 +29,8 @@ impl Protocol {
             Self::Hysteria2 => "Hysteria2",
             Self::Tuic => "TUIC v5",
             Self::AnyTls => "AnyTLS",
+            Self::WireGuard => "WireGuard",
+            Self::AmneziaWg => "AmneziaWG",
         }
     }
 }
@@ -34,6 +38,8 @@ impl Protocol {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProxyOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<crate::WireGuardPeer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<crate::NativeProtocolOptions>,
     #[serde(default)]
@@ -80,6 +86,10 @@ pub enum Tls {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Transport {
     Tcp,
+    HttpUpgrade {
+        path: String,
+        host: Option<String>,
+    },
     Ws {
         path: String,
         host: Option<String>,
@@ -114,11 +124,14 @@ impl Profile {
             host: self.host.clone(),
             port: self.port,
             protocol: self.protocol.label().into(),
-            transport: if matches!(self.protocol, Protocol::Hysteria2 | Protocol::Tuic) {
+            transport: if matches!(self.protocol, Protocol::WireGuard | Protocol::AmneziaWg) {
+                "UDP"
+            } else if matches!(self.protocol, Protocol::Hysteria2 | Protocol::Tuic) {
                 "QUIC"
             } else {
                 match self.transport {
                     Transport::Tcp => "TCP",
+                    Transport::HttpUpgrade { .. } => "HTTPUpgrade",
                     Transport::Ws { .. } => "WebSocket",
                     Transport::Grpc { .. } => "gRPC",
                     Transport::Xhttp { .. } => "XHTTP",
@@ -126,6 +139,7 @@ impl Profile {
             }
             .into(),
             security: match self.tls {
+                Tls::None if self.options.peer.is_some() => "WireGuard",
                 Tls::None => "Без TLS",
                 Tls::Tls { .. } => "TLS",
                 Tls::Reality { .. } => "Reality",
@@ -160,6 +174,8 @@ pub struct Library {
     pub autostart_ownership: Option<String>,
     #[serde(default)]
     pub traffic_history: crate::TrafficHistory,
+    #[serde(default)]
+    pub server_filter: crate::ServerFilter,
     pub profiles: Vec<Profile>,
     pub selected: Option<Uuid>,
     #[serde(default)]
@@ -170,6 +186,8 @@ pub struct Library {
     pub archived: Vec<Uuid>,
     #[serde(default = "Uuid::new_v4")]
     pub device_id: Uuid,
+    #[serde(default)]
+    pub provider_preferences: crate::ProviderPreferences,
     #[serde(default)]
     pub settings: crate::ConnectionSettings,
 }
@@ -183,12 +201,14 @@ impl Default for Library {
             proxy_session_requested: false,
             autostart_ownership: None,
             traffic_history: Default::default(),
+            server_filter: Default::default(),
             profiles: Vec::new(),
             selected: None,
             subscriptions: Vec::new(),
             favorites: Vec::new(),
             archived: Vec::new(),
             device_id: Uuid::new_v4(),
+            provider_preferences: Default::default(),
             settings: Default::default(),
         }
     }
@@ -257,6 +277,8 @@ impl Library {
             return Err("Некорректная запись автозапуска");
         }
         self.traffic_history.validate()?;
+        self.server_filter.validate()?;
+        self.provider_preferences.validate()?;
         self.settings.validate()?;
         if self.device_id.is_nil() || self.subscriptions.len() > 100 {
             return Err("Некорректное хранилище подписок");
@@ -314,6 +336,9 @@ impl Library {
 /// No listener is exposed to the LAN; raw configs never cross the UI boundary.
 pub fn xray_check_config(profile: &Profile) -> serde_json::Value {
     use serde_json::json;
+    if matches!(profile.protocol, Protocol::WireGuard | Protocol::AmneziaWg) {
+        return crate::wireguard::config(profile);
+    }
     let settings = match profile.protocol {
         Protocol::Vless => {
             let mut user = json!({"id": profile.credential, "encryption":"none"});
@@ -344,6 +369,13 @@ pub fn xray_check_config(profile: &Profile) -> serde_json::Value {
     let mut stream = json!({});
     match &profile.transport {
         Transport::Tcp => stream["network"] = json!("tcp"),
+        Transport::HttpUpgrade { path, host } => {
+            stream["network"] = json!("httpupgrade");
+            stream["httpupgradeSettings"] = json!({"path":path});
+            if let Some(h) = host {
+                stream["httpupgradeSettings"]["host"] = json!(h);
+            }
+        }
         Transport::Ws { path, host } => {
             stream["network"] = json!("ws");
             stream["wsSettings"] = json!({"path":path});

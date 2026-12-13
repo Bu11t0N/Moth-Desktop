@@ -154,6 +154,8 @@ fn target(value: &str) -> Result<ClientLink, &'static str> {
                 | "hysteria2"
                 | "tuic"
                 | "anytls"
+                | "wg"
+                | "wireguard"
         ) {
             return Err(INVALID);
         }

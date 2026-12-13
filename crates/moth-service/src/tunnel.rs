@@ -28,6 +28,27 @@ pub struct Controller {
     operation: Mutex<()>,
     generation: AtomicU64,
 }
+impl Connection {
+    // A non-2xx response proves the TLS path worked. Reconnecting cannot
+    // repair the monitor's certificate or its HTTP rate limit.
+    fn record_check(&mut self, problem: Option<ErrorCode>) -> bool {
+        self.error = problem;
+        if matches!(
+            problem,
+            Some(
+                ErrorCode::ProbeTransport
+                    | ErrorCode::ProbeTimeout
+                    | ErrorCode::ProbeDns
+                    | ErrorCode::EngineUnavailable
+            )
+        ) {
+            self.failures = self.failures.saturating_add(1);
+        } else {
+            self.failures = 0;
+        }
+        self.policy.auto_reconnect && self.failures >= 3
+    }
+}
 struct ConnectAttempt {
     generation: u64,
     automatic: bool,
@@ -86,7 +107,32 @@ impl Controller {
             };
         Reply::NativeRoute(route)
     }
-    pub async fn traffic(&self, caller: &str) -> Reply {
+    pub async fn close_flows(&self, caller: &str, session: &str, tokens: &[uuid::Uuid]) -> Reply {
+        let state = self.inner.lock().await;
+        if state.owner.as_deref() != Some(caller) || state.phase != TunnelPhase::Connected {
+            return Reply::Failure {
+                code: ErrorCode::NotOwner,
+            };
+        }
+        let Some(api) = state
+            .session
+            .as_ref()
+            .and_then(|s| s.telemetry())
+            .filter(|api| api.session() == session)
+        else {
+            return Reply::Failure {
+                code: ErrorCode::InvalidRequest,
+            };
+        };
+        drop(state);
+        match tokio::time::timeout(Duration::from_secs(4), api.close_flows(tokens)).await {
+            Ok(Ok(count)) => Reply::FlowsClosed { count },
+            _ => Reply::Failure {
+                code: ErrorCode::InvalidRequest,
+            },
+        }
+    }
+    pub async fn traffic(&self, caller: &str, extended: bool) -> Reply {
         let state = self.inner.lock().await;
         if state.owner.as_deref() != Some(caller) || state.phase != TunnelPhase::Connected {
             return Reply::Failure {
@@ -114,7 +160,16 @@ impl Controller {
             };
         }
         match result {
-            Ok(snapshot) => Reply::Traffic(snapshot),
+            Ok(mut snapshot) => {
+                if !extended {
+                    for row in &mut snapshot.connections {
+                        row.token = None;
+                        row.started = None;
+                        row.rule = None;
+                    }
+                }
+                Reply::Traffic(snapshot)
+            }
             Err(_) => Reply::Failure {
                 code: ErrorCode::Unsupported,
             },
@@ -692,12 +747,13 @@ impl Controller {
                     ),
             );
             drop(state);
-            let healthy = if let Some(proxy) = proxy {
+            let problem = if let Some(proxy) = proxy {
                 moth_engine::health_through_proxy(&proxy, &url)
                     .await
-                    .is_ok()
+                    .err()
+                    .map(|e| e.probe_code())
             } else {
-                false
+                Some(ErrorCode::EngineUnavailable)
             };
             state = self.inner.lock().await;
             if self.generation.load(Ordering::SeqCst) != expected
@@ -705,14 +761,7 @@ impl Controller {
             {
                 return;
             }
-            if healthy {
-                state.failures = 0;
-                state.error = None;
-            } else {
-                state.failures = state.failures.saturating_add(1);
-                state.error = Some(ErrorCode::ProbeFailed);
-            }
-            if state.failures >= 3 {
+            if state.record_check(problem) {
                 let session = state.session.take();
                 state.phase = TunnelPhase::Disconnecting;
                 drop(state);
@@ -724,12 +773,7 @@ impl Controller {
                     return;
                 }
                 state.phase = TunnelPhase::Failed;
-                state.error = Some(ErrorCode::TunnelFailed);
                 state.next_attempt = Some(Instant::now());
-                if !state.policy.auto_reconnect {
-                    state.owner = None;
-                    state.profile = None;
-                }
             }
         }
         let retry = if state.phase == TunnelPhase::Failed
@@ -957,5 +1001,33 @@ mod tests {
                 ..
             })
         ));
+    }
+}
+#[cfg(test)]
+mod health_tests {
+    use super::*;
+    #[test]
+    fn checks_are_observational_unless_recovery_was_enabled() {
+        let mut state = Connection::default();
+        for _ in 0..5 {
+            assert!(!state.record_check(Some(ErrorCode::ProbeTransport)));
+        }
+        state.policy.auto_reconnect = true;
+        for code in [
+            ErrorCode::ProbeTls,
+            ErrorCode::ProbeRemote,
+            ErrorCode::ProbeFailed,
+        ] {
+            for _ in 0..4 {
+                assert!(!state.record_check(Some(code)));
+            }
+            assert_eq!(state.error, Some(code));
+        }
+        assert!(!state.record_check(Some(ErrorCode::ProbeTimeout)));
+        assert!(!state.record_check(None));
+        assert_eq!(state.error, None);
+        assert!(!state.record_check(Some(ErrorCode::ProbeTimeout)));
+        assert!(!state.record_check(Some(ErrorCode::ProbeTransport)));
+        assert!(state.record_check(Some(ErrorCode::ProbeDns)));
     }
 }

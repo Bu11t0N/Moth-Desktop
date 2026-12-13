@@ -26,6 +26,7 @@ pub fn sing_box_tun_policy(
     use crate::{RuleKind, RuleTarget, SplitMode};
     settings.validate()?;
     let mut config = sing_box_tun_config(bridge);
+    config["inbounds"][0]["stack"] = json!(settings.tun_stack);
     config["inbounds"][0]["mtu"] = json!(settings.mtu);
     let mut dns = crate::dns_server(&settings.dns)?;
     dns["tag"] = json!("dns-remote");

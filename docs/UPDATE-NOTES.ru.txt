@@ -1,3 +1,3 @@
-Исправлен импорт серверов из JSON sing-box и Xray с разделами DNS и маршрутизации. Настройки DNS и маршрутизации из этих файлов не переносятся. Профили Clash по-прежнему требуют отдельного подтверждения.
+QR transfer, profile editing, subscription changes, server group checks and per-app connections. With automatic recovery off, failed health checks no longer stop a working tunnel. Some Android profiles remain unsupported. Back up your library before upgrading.
 
-Add server now recognizes sing-box and Xray JSON with DNS or routing sections. Only supported server entries are imported; Clash policies still require a separate confirmation.
+Перенос по QR-коду, редактор профилей, история изменений подписок, проверка групп и соединения по приложениям. При выключенном автовосстановлении сбой проверки больше не разрывает работающий туннель. Часть профилей Android пока не поддерживается. Перед обновлением сохраните резервную копию.

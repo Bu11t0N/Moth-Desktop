@@ -73,6 +73,11 @@ pub enum Command {
     ActiveProfile {},
     GuardStatus {},
     Traffic {},
+    InspectFlows {},
+    CloseFlows {
+        session: String,
+        tokens: Vec<Uuid>,
+    },
     SetGuard {
         enabled: bool,
     },
@@ -134,6 +139,7 @@ pub enum Reply {
     ActiveProfile(Option<moth_core::ProfileSummary>),
     Guard(GuardState),
     Traffic(TrafficSnapshot),
+    FlowsClosed { count: usize },
     PolicyGroups { groups: Vec<moth_core::GroupState> },
     Failure { code: ErrorCode },
 }
@@ -268,6 +274,11 @@ pub enum ErrorCode {
     Busy,
     EngineUnavailable,
     ProbeFailed,
+    ProbeTls,
+    ProbeDns,
+    ProbeTransport,
+    ProbeTimeout,
+    ProbeRemote,
     TunnelFailed,
     NotOwner,
     Unsupported,

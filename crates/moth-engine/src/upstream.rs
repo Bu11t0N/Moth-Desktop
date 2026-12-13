@@ -124,7 +124,15 @@ pub(super) fn pin(
         } else {
             "servers"
         };
-        outbound["settings"][key][0]["address"] = serde_json::json!(address.to_string());
+        if matches!(
+            profile.protocol,
+            moth_core::Protocol::WireGuard | moth_core::Protocol::AmneziaWg
+        ) {
+            outbound["settings"]["peers"][0]["endpoint"] =
+                serde_json::json!(SocketAddr::new(address, profile.port).to_string());
+        } else {
+            outbound["settings"][key][0]["address"] = serde_json::json!(address.to_string());
+        }
         if let Some(interface) = interface {
             outbound["streamSettings"]["sockopt"]["interface"] = serde_json::json!(interface);
         }

@@ -1,4 +1,4 @@
-//! Read-only sampling of the pinned sing-box Clash API. The ephemeral controller
+//! Authorized sampling and per-flow closure of the pinned sing-box Clash API. The ephemeral controller
 //! is loopback-only; its random bearer key never leaves the native service.
 use crate::EngineError;
 use moth_ipc::{ConnectionSummary, TrafficSnapshot};
@@ -16,6 +16,7 @@ pub struct Api {
     secret: Zeroizing<String>,
     session: String,
     started: Instant,
+    flows: Mutex<std::collections::HashMap<Uuid, Uuid>>,
     previous: Mutex<Option<(Instant, u64, u64)>>,
 }
 impl Api {
@@ -37,6 +38,7 @@ impl Api {
                 secret,
                 session: Uuid::new_v4().simple().to_string(),
                 started: Instant::now(),
+                flows: Mutex::default(),
                 previous: Mutex::new(None),
             }),
             reservation,
@@ -56,6 +58,40 @@ impl Api {
             .await
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::UNAUTHORIZED);
+    }
+    pub async fn close_flows(&self, tokens: &[Uuid]) -> Result<usize, EngineError> {
+        if tokens.is_empty() || tokens.len() > 32 {
+            return Err(EngineError::InvalidConfig);
+        }
+        let ids = {
+            let flows = self.flows.lock().await;
+            flows
+                .iter()
+                .filter(|(_, token)| tokens.contains(token))
+                .map(|(id, _)| *id)
+                .collect::<Vec<_>>()
+        };
+        if ids.len() != tokens.len() {
+            return Err(EngineError::InvalidConfig);
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(2))
+            .build()
+            .map_err(|_| EngineError::Probe)?;
+        let mut count = 0;
+        for id in ids {
+            let response = client
+                .delete(format!("http://127.0.0.1:{}/connections/{id}", self.port))
+                .bearer_auth(self.secret.as_str())
+                .send()
+                .await;
+            if response.is_ok_and(|r| r.status().is_success()) {
+                count += 1;
+            }
+        }
+        Ok(count)
     }
     pub async fn snapshot(&self) -> Result<TrafficSnapshot, EngineError> {
         let mut previous = self.previous.lock().await;
@@ -83,6 +119,20 @@ impl Api {
         }
         let document: Value = serde_json::from_slice(&bytes).map_err(|_| EngineError::Probe)?;
         let mut result = parse(&document)?;
+        // A GUI token is scoped to this controller and only the latest sampled IDs.
+        // Never allow an arbitrary path or raw API identifier in a close command.
+        let mut flows = self.flows.lock().await;
+        let mut next = std::collections::HashMap::new();
+        if let Some(rows) = document["connections"].as_array() {
+            for (summary, row) in result.connections.iter_mut().zip(rows) {
+                if let Some(id) = row["id"].as_str().and_then(|v| Uuid::parse_str(v).ok()) {
+                    let token = flows.get(&id).copied().unwrap_or_else(Uuid::new_v4);
+                    next.insert(id, token);
+                    summary.token = Some(token);
+                }
+            }
+        }
+        *flows = next;
         result.session = self.session.clone();
         result.elapsed_seconds = self.started.elapsed().as_secs();
         let now = Instant::now();
@@ -144,6 +194,39 @@ fn parse(document: &Value) -> Result<TrafficSnapshot, EngineError> {
                 .unwrap_or("unknown")
                 .to_owned();
             Ok(ConnectionSummary {
+                token: None,
+                started: row["start"]
+                    .as_str()
+                    .filter(|s| {
+                        s.len() <= 40
+                            && s.contains('T')
+                            && s.bytes()
+                                .all(|c| c.is_ascii_digit() || b"T:+.Z-".contains(&c))
+                    })
+                    .map(str::to_owned),
+                rule: row["rule"]
+                    .as_str()
+                    .and_then(|raw| raw.split([' ', ':', '(']).next())
+                    .filter(|s| {
+                        matches!(
+                            *s,
+                            "Domain"
+                                | "DomainSuffix"
+                                | "DomainKeyword"
+                                | "IPCIDR"
+                                | "ProcessName"
+                                | "ProcessPath"
+                                | "Match"
+                                | "Final"
+                                | "domain"
+                                | "domain_suffix"
+                                | "ip_cidr"
+                                | "process_path"
+                                | "inbound"
+                                | "protocol"
+                        )
+                    })
+                    .map(str::to_owned),
                 network: match m["network"].as_str() {
                     Some("tcp") => "tcp",
                     Some("udp") => "udp",
@@ -152,7 +235,14 @@ fn parse(document: &Value) -> Result<TrafficSnapshot, EngineError> {
                 .into(),
                 destination_ip: m["destinationIP"].as_str().and_then(|s| s.parse().ok()),
                 host,
-                port: m["destinationPort"].as_str().and_then(|s| s.parse().ok()),
+                port: m["destinationPort"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .or_else(|| {
+                        m["destinationPort"]
+                            .as_u64()
+                            .and_then(|v| u16::try_from(v).ok())
+                    }),
                 process,
                 uploaded_bytes: row["upload"].as_u64().ok_or(EngineError::Probe)?,
                 downloaded_bytes: row["download"].as_u64().ok_or(EngineError::Probe)?,

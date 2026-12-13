@@ -40,6 +40,33 @@ fn list(v: &Value) -> Result<Vec<String>> {
         .map(|v| v.as_str().map(str::to_owned).ok_or("Ожидается строка"))
         .collect()
 }
+fn upgrade(value: &Value, sing: bool) -> Result<Transport> {
+    keys(
+        value,
+        if sing {
+            &["type", "path", "host"]
+        } else {
+            &["path", "host"]
+        },
+    )?;
+    if ["path", "host"]
+        .iter()
+        .any(|k| value.get(k).is_some_and(|v| !v.is_string()))
+    {
+        return Err("Некорректные поля HTTPUpgrade");
+    }
+    Ok(Transport::HttpUpgrade {
+        path: value["path"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("/")
+            .into(),
+        host: value["host"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+    })
+}
 fn single(v: &Value) -> Result<&Value> {
     let rows = v.as_array().ok_or("Ожидается список серверов")?;
     if rows.len() != 1 {
@@ -266,6 +293,7 @@ fn xray(v: &Value) -> Result<Profile> {
                 "security",
                 "tlsSettings",
                 "realitySettings",
+                "httpupgradeSettings",
                 "wsSettings",
                 "grpcSettings",
                 "xhttpSettings",
@@ -274,12 +302,19 @@ fn xray(v: &Value) -> Result<Profile> {
         )?;
         let network = text(stream, "network");
         let transport_key = match network.as_str() {
+            "httpupgrade" => "httpupgradeSettings",
             "ws" => "wsSettings",
             "grpc" => "grpcSettings",
             "xhttp" | "splithttp" => "xhttpSettings",
             _ => "tcpSettings",
         };
-        for key in ["wsSettings", "grpcSettings", "xhttpSettings", "tcpSettings"] {
+        for key in [
+            "httpupgradeSettings",
+            "wsSettings",
+            "grpcSettings",
+            "xhttpSettings",
+            "tcpSettings",
+        ] {
             if key != transport_key
                 && stream
                     .get(key)
@@ -306,6 +341,7 @@ fn xray(v: &Value) -> Result<Profile> {
                 }
                 Transport::Tcp
             }
+            "httpupgrade" => upgrade(&stream["httpupgradeSettings"], false)?,
             "ws" => {
                 let ws = &stream["wsSettings"];
                 keys(ws, &["path", "host", "headers"])?;
@@ -513,7 +549,9 @@ fn sing(v: &Value) -> Result<Profile> {
     }
     let transport = &v["transport"];
     if !transport.is_null() {
-        keys(transport, &["type", "path", "headers", "service_name"])?;
+        if text(transport, "type") != "httpupgrade" {
+            keys(transport, &["type", "path", "headers", "service_name"])?;
+        }
         if text(transport, "type") == "grpc"
             && (transport.get("path").is_some() || transport.get("headers").is_some())
         {
@@ -523,6 +561,7 @@ fn sing(v: &Value) -> Result<Profile> {
             return Err("Неиспользуемые параметры транспорта sing-box");
         }
         p.transport = match text(transport, "type").as_str() {
+            "httpupgrade" => upgrade(transport, true)?,
             "ws" => {
                 let h = &transport["headers"];
                 if !h.is_null() {

@@ -23,6 +23,9 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
         return Err(fail("Список больше 2 МБ"));
     }
     let input = input.trim().trim_start_matches('\u{feff}').trim();
+    if input.starts_with("[Interface]") {
+        return crate::wireguard::conf(input).map(|p| vec![p]).map_err(fail);
+    }
     if input.starts_with('{')
         || input.starts_with('[')
         || input.starts_with("proxies:")
@@ -108,6 +111,9 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     }
     if !valid_escapes(line) {
         return Err("Некорректное percent-кодирование");
+    }
+    if line.starts_with("wg://") || line.starts_with("wireguard://") {
+        return crate::wireguard::parse(line);
     }
     if ["hy2://", "hysteria2://", "tuic://", "anytls://"]
         .iter()
@@ -207,6 +213,22 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     .to_owned();
     let transport = match get("type") {
         "" | "tcp" | "raw" => Transport::Tcp,
+        "httpupgrade" => {
+            if !path.starts_with('/')
+                || path.len() > 2048
+                || path.chars().any(char::is_control)
+                || get("host").len() > 253
+                || get("host")
+                    .chars()
+                    .any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err("Некорректный адрес HTTPUpgrade");
+            }
+            Transport::HttpUpgrade {
+                path,
+                host: q.get("host").filter(|s| !s.is_empty()).cloned(),
+            }
+        }
         "ws" => Transport::Ws {
             path,
             host: q.get("host").cloned(),
@@ -278,7 +300,7 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     };
     let unused: &[&str] = match transport {
         Transport::Tcp => &["path", "host", "serviceName", "mode"],
-        Transport::Ws { .. } => &["serviceName", "mode"],
+        Transport::Ws { .. } | Transport::HttpUpgrade { .. } => &["serviceName", "mode"],
         Transport::Grpc { .. } => &["path", "host", "mode"],
         Transport::Xhttp { .. } => &["serviceName"],
     };

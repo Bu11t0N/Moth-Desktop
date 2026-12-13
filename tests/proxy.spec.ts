@@ -37,6 +37,10 @@ test("proxy status is distinct and access credentials are shown only on request"
   expect(await page.evaluate(()=>(window as unknown as {proxySaves:number}).proxySaves)).toBe(0);
   await page.setViewportSize({width:800,height:600});
   await page.locator('[data-proxy-form] [name="address"]').focus();
+  // The initial guard poll must not replace the input or discard its unsaved text.
+  await page.waitForTimeout(1700);
+  await expect(page.locator('[data-proxy-form] [name="address"]')).toHaveValue("192.168.1.5");
+  await expect(page.locator('[data-proxy-form] [name="address"]')).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator('[data-proxy-form] [name="port"]')).toBeFocused();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);

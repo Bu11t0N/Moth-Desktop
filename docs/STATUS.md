@@ -1,5 +1,33 @@
 # Status
 
+## 0.4.0
+
+See the [changelog](../CHANGELOG.md), [profile compatibility table](PARITY-040.ru.md)
+and [installation instructions](../README.md#install-or-upgrade). Desktop does
+not yet handle every server supported by Moth for Android. The next compatibility
+work targets 0.4.1; unsupported options must not be discarded silently.
+
+### Validation scope
+
+On Windows x64, 86 workspace tests passed with seven opt-in cases excluded.
+The separate engine suite returned 11 successful cases with its system TUN
+gate disabled. An additional real loopback test kept HTTP/2 SSE and WSS open
+for 300 seconds and verified a 64 MiB transfer by SHA-256. All 37 Playwright
+tests passed with the native boundary replaced by test adapters. These counts
+are not additive. They are not measurements of a public provider.
+
+The local NSIS build passed archive integrity and payload hash checks. Release
+assets are built separately by [Desktop checks](https://github.com/Bu11t0N/Moth-Desktop/actions/workflows/checks.yml).
+Only the successful run for the exact revision may feed the
+[signed release workflow](https://github.com/Bu11t0N/Moth-Desktop/actions/workflows/release.yml).
+Use the published release checksums, not checksums from a development build.
+See [updates](UPDATES.md) for signing and rollback.
+
+## Earlier versions
+
+The dated sections below describe their respective revisions, not the current
+feature set or evidence that a later release passed the same checks.
+
 ## 0.3.8 client import links
 
 **Add server** and **Add subscription** can review a pasted Moth, v2rayNG,
@@ -125,10 +153,11 @@ Version 0.3.3 is [published](https://github.com/Bu11t0N/Moth-Desktop/releases/ta
 - Windows EXE version and packaged file checksums verified for 0.3.1.
 - Final ZIP SHA-256: 3c9155623b46ab42533eb8d2fe070986bb1d0cdbc185f162c12d207639460816.
 
-## Limitations
+## Network limitations
 
-No persistent kill switch: engine/service failure tears down the tunnel and normal networking returns.
-No automatic reconnect after sleep/network switch; disconnect and connect again.
+Without the optional persistent guard, normal networking can return after a failure.
+With it enabled, release the block explicitly as described in [recovery](SERVICE.md).
+Automatic recovery is optional. Recheck connection status after sleep or a network switch.
 DNS on physical adapters is not rewritten. LAN/more-specific existing routes can bypass TUN; applications with explicitly bound adapters are outside the current guarantee.
 No claim of comprehensive IPv6/DNS leak protection or compatibility with concurrent VPNs.
 Linux daemon, keyring, TUN, native desktop lifecycle, Debian package and signed-update acceptance have passed on Ubuntu 24.04; other distributions remain unaccepted.

@@ -17,26 +17,21 @@ Iced is a potential separate adapter after MVP, not a simultaneous deliverable.
 
 GUI (normal user) -> authenticated local IPC -> Rust system service -> managed engine processes.
 Windows transport: named pipe with explicit ACL and peer validation; Linux: Unix socket with
-peer credentials (or D-Bus/polkit; final choice in Linux ADR). The service revalidates inputs,
+peer credentials. The service revalidates inputs,
 does not accept arbitrary paths, commands or caller-provided raw core JSON. No public HTTP API.
 Service owns real connection state; GUI never infers it from a clicked button or running PID.
 
-M1b implements the Windows service and protocol v1 for health/probes. There is no system
-tunnel command yet. See SERVICE.md for peer authentication, installation ACLs, the isolated
-development harness and explicit acceptance limits. Future incompatible schemas require
-a protocol version change; service health never implies system-wide protection.
+The current service uses bounded IPC v2 for health, probes, connection
+management and telemetry. See [Windows service](SERVICE.md) and
+[Linux service](LINUX.md). An authenticated healthy service is not evidence
+of a connected or protected VPN.
 
 ## ADR-004: engine strategy
 
-Prefer pinned separate sing-box/Xray processes over linking Android libbox. Xray-only profiles
-may need a sing-box TUN bridge; topology is to be proven in M1, not assumed complete.
-Review Android patches individually (socket protection, shutdown, dependency conflicts).
-Do not blindly transplant Android VPN socket controls into Windows.
-
-M1a implements pinned external engines in `moth-engine`, native config checks and
-short-lived authenticated local SOCKS for HTTPS probing. sing-box TUN / Xray bridge
-configs validate but are not executed as a system VPN. See ENGINES.md for evidence,
-Android patch review, process containment and explicit remaining limitations.
+Run pinned Xray, sing-box and Mihomo processes rather than linking Android
+libbox. The desktop service controls the tunnel and upstream process lifetime.
+Android socket protection and service lifecycle behavior are not transplanted
+to Windows. See [engine selection and limits](ENGINES.md).
 
 ## ADR-005: protected storage
 
@@ -51,7 +46,7 @@ DPAPI doesn't protect against malware running as the same user. Other platforms
 require an implemented protected backend; there is no silent plaintext fallback.
 Corruption is a startup error, never an empty library implicitly saved over the original.
 
-Linux foundation in the expanded 0.3.3 candidate uses the desktop Secret Service
+Linux uses the desktop Secret Service
 default persistent collection with an encrypted DH session. One versioned secret
 contains the library; the application writes no plaintext profile file and has no
 fallback when the provider is unavailable/locked. The supported desktop must have
@@ -61,10 +56,10 @@ per-user path remain unchanged. Runtime/keyring acceptance is tracked in STATUS.
 
 ## ADR-006: local UI content only
 
-No remote scripts/fonts/images. CSP limits scripts/connect sources; no shell/fs plugin.
-Imported strings are escaped before rendering. A web browser can view the interface but
-cannot import, save or claim protection. Future HTTPS subscription downloading stays in
-Rust, never through the webview.
+The webview loads no remote scripts or fonts. Native Rust code fetches
+subscriptions and, only on request, bounded PNG provider logos from the same
+origin. Imported strings are escaped before rendering. The browser preview
+cannot store profiles, connect or report protection.
 
 ## Reference documentation
 
@@ -105,8 +100,8 @@ Connection state remains independent: a healthy service never implies connected 
 The installer accepts fixed installation paths only, validates existing SCM/ACL policy,
 stages the service and pinned cores together, and verifies the started candidate before
 success. Failure restores the prior files and service state; profiles remain in the user
-DPAPI store. A trusted manually downloaded ZIP is still required. Signed automatic updates
-and crash-consistent recovery are future work. Release compiler paths are remapped and
+DPAPI store. The full installer and signed updates use the same staged installation.
+Power-loss recovery is not guaranteed. Release compiler paths are remapped and
 EXEs are scanned; local build paths and debug data are excluded from release packages.
 
 ## ADR-010: Linux transport foundation
@@ -117,8 +112,7 @@ request. The daemon derives ownership from the kernel peer UID, never request da
 Root maintenance and desktop UIDs 1000–65533 with a private login runtime directory
 are eligible. Fixed `/usr/lib/moth-desktop` installation files must be root-owned,
 not group/other-writable and contain no symlinks; core hashes remain independently
-verified. The bounded IPC v2 command set is unchanged. This transport foundation
-does not by itself implement a Linux daemon or TUN.
+verified. The [Ubuntu runtime](LINUX.md) uses this boundary for service and TUN control.
 
 References: [Tokio Unix peer credentials](https://docs.rs/tokio/latest/tokio/net/unix/struct.UCred.html),
 [Secret Service blocking boundary](https://docs.rs/secret-service/5.2.0/secret_service/blocking/index.html).

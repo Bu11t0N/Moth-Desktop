@@ -15,6 +15,7 @@ mod guard;
 #[cfg(all(any(windows, target_os = "linux"), debug_assertions))]
 mod native_acceptance;
 mod proxy;
+mod server_actions;
 mod subscriptions;
 mod traffic;
 mod tray;
@@ -41,8 +42,11 @@ struct Snapshot {
     clash_policies: Vec<serde_json::Value>,
     profiles: Vec<ProfileSummary>,
     subscriptions: Vec<moth_core::SubscriptionSummary>,
+    provider_preferences: moth_core::ProviderSummary,
     favorites: Vec<Uuid>,
     archived: Vec<Uuid>,
+    server_filter: moth_core::ServerFilter,
+    filtered_out: Vec<Uuid>,
     settings: moth_core::ConnectionSettings,
     proxy_preferences: moth_core::ProxyPreferences,
     selected: Option<Uuid>,
@@ -59,8 +63,13 @@ fn snapshot(library: &Library, engines: &[moth_engine::EngineStatus]) -> Snapsho
             .collect(),
         profiles: library.profiles.iter().map(|p| p.summary()).collect(),
         subscriptions: library.subscriptions.iter().map(|s| s.summary()).collect(),
+        provider_preferences: library
+            .provider_preferences
+            .summary(subscriptions::provider_defaults()),
         favorites: library.favorites.clone(),
         archived: library.archived.clone(),
+        server_filter: library.server_filter.clone(),
+        filtered_out: library.filtered_out(),
         settings: library.settings.clone(),
         proxy_preferences: library.proxy_preferences.clone(),
         selected: library.selected,
@@ -112,8 +121,26 @@ fn import_servers(text: String, state: tauri::State<AppState>) -> Result<Snapsho
     })
 }
 #[tauri::command]
-fn select_server(id: Uuid, state: tauri::State<AppState>) -> Result<Snapshot, String> {
+fn save_server_filter(
+    input: moth_core::ServerFilter,
+    state: tauri::State<AppState>,
+) -> Result<Snapshot, String> {
+    input.validate().map_err(str::to_owned)?;
     mutate(&state, |library| {
+        library.server_filter = input;
+        Ok(())
+    })
+}
+#[tauri::command]
+fn select_server(
+    id: Uuid,
+    automatic: Option<bool>,
+    state: tauri::State<AppState>,
+) -> Result<Snapshot, String> {
+    mutate(&state, |library| {
+        if automatic == Some(true) && !library.automatic_candidate(id) {
+            return Err("Сервер больше не подходит для автовыбора".into());
+        }
         if library.select(id) {
             Ok(())
         } else {
@@ -132,6 +159,10 @@ fn remove_server(id: Uuid, state: tauri::State<AppState>) -> Result<Snapshot, St
     })
 }
 #[tauri::command]
+fn parse_routing_rules(text: String) -> Result<Vec<moth_core::RoutingRule>, String> {
+    moth_core::import_rules(&text).map_err(str::to_owned)
+}
+#[tauri::command]
 fn save_connection_settings(
     input: moth_core::ConnectionSettings,
     state: tauri::State<AppState>,
@@ -142,11 +173,22 @@ fn save_connection_settings(
         Ok(())
     })
 }
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ProbeFailure {
+    Check { code: moth_ipc::ErrorCode },
+    Detail(String),
+}
+impl From<&str> for ProbeFailure {
+    fn from(message: &str) -> Self {
+        Self::Detail(message.to_owned())
+    }
+}
 #[tauri::command]
 async fn probe_server(
     id: Uuid,
     state: tauri::State<'_, AppState>,
-) -> Result<moth_engine::ProbeResult, String> {
+) -> Result<moth_engine::ProbeResult, ProbeFailure> {
     let _probe = state
         .probe_gate
         .try_lock()
@@ -162,7 +204,7 @@ async fn probe_server(
     };
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let link = moth_core::share_link(&profile).map_err(str::to_owned)?;
+        let link = moth_core::share_link(&profile)?;
         match moth_ipc::ServiceClient::production()
             .call(moth_ipc::Command::Probe { link })
             .await
@@ -173,27 +215,21 @@ async fn probe_server(
                         profile_id: id,
                         latency_ms,
                     }),
-                    moth_ipc::Reply::Failure { code } => Err(match code {
-                        moth_ipc::ErrorCode::Busy => "Служба уже выполняет проверку",
-                        moth_ipc::ErrorCode::EngineUnavailable => {
-                            "Сетевые компоненты службы недоступны"
-                        }
-                        moth_ipc::ErrorCode::InvalidProfile => "Служба отклонила параметры сервера",
-                        _ => "Проверка через службу не завершилась успешно",
-                    }
-                    .into()),
+                    moth_ipc::Reply::Failure { code } => Err(ProbeFailure::Check { code }),
                     _ => Err("Некорректный ответ службы".into()),
                 }
             }
             Err(moth_ipc::IpcError::Unavailable) => {} // Explicit preview support without installation.
-            Err(error) => return Err(error.to_string()), // Never fall back after an authentication failure.
+            Err(error) => return Err(ProbeFailure::Detail(error.to_string())), // No fallback after an authentication failure.
         }
     }
     state
         .engines
         .probe(&profile)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| ProbeFailure::Check {
+            code: e.probe_code(),
+        })
 }
 #[tauri::command]
 async fn service_status() -> Result<moth_ipc::Health, String> {
@@ -327,16 +363,16 @@ async fn connect_vpn(
             .iter()
             .find(|p| p.id == id)
             .ok_or("Сервер не найден")?;
-        let mut backups: Vec<_> = library
-            .profiles
-            .iter()
-            .filter(|p| p.id != id && !library.archived.contains(&p.id))
-            .collect();
-        backups.sort_by_key(|p| !library.favorites.contains(&p.id));
         let candidates = if library.settings.failover {
-            backups
+            // The service also retains the primary as a return candidate.
+            if !library.automatic_candidate(id) {
+                return Err(
+                    "Для автопереключения выберите доступный по фильтру сервер вне архива".into(),
+                );
+            }
+            library
+                .failover_candidates(id)
                 .into_iter()
-                .take(7)
                 .map(|p| {
                     moth_core::share_link(p).map(|link| moth_ipc::ProfileLink { id: p.id, link })
                 })
@@ -472,7 +508,8 @@ fn main() {
                 .settings
                 .auto_connect
                 .then_some(library.selected)
-                .flatten();
+                .flatten()
+                .filter(|id| library.automatic_candidate(*id));
             let engine_directory = if cfg!(debug_assertions) {
                 moth_engine::development_directory()?
             } else {
@@ -526,6 +563,7 @@ fn main() {
             diagnostics::diagnostic_snapshot,
             diagnostics::clear_diagnostics,
             guard::egress_guard_status,
+            traffic::close_flows,
             traffic::traffic_snapshot,
             traffic::traffic_history,
             traffic::set_traffic_history,
@@ -535,14 +573,25 @@ fn main() {
             backup::confirm_backup,
             backup::discard_backup,
             backup::undo_backup,
+            parse_routing_rules,
             save_connection_settings,
             subscriptions::save_subscription,
             subscriptions::delete_subscription,
             subscriptions::refresh_subscription,
             subscriptions::get_device_id,
+            subscriptions::copy_device_id,
+            subscriptions::save_provider_preferences,
+            subscriptions::provider_details,
+            subscriptions::provider_logo,
+            subscriptions::copy_provider_link,
             subscriptions::toggle_favorite,
             import_servers,
+            server_actions::export_server,
+            server_actions::server_edit_template,
+            server_actions::save_server_edit,
+            server_actions::rename_server,
             select_server,
+            save_server_filter,
             remove_server,
             probe_server,
             service_status,

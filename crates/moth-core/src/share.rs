@@ -1,9 +1,33 @@
 use crate::{Profile, Protocol, Tls, Transport};
 use url::Url;
 
-/// Internal transport to the service, never exposed to the webview or logs.
+// Android 1.0.4 ShareLinks.kt (Bu11t0N/Moth, GPL-3.0) encodes each field
+// separately. Url::set_username and set_fragment leave literal '%' intact.
+pub(crate) fn component(value: &str) -> String {
+    use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+    const SET: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'~');
+    utf8_percent_encode(value, SET).to_string()
+}
+
+/// Secret transport to the service or native export, never exposed to the webview or logs.
 /// Re-import before sending to prevent invalid persisted models crossing the boundary.
 pub fn share_link(profile: &Profile) -> Result<String, &'static str> {
+    let link = encode(profile)?;
+    let parsed = crate::import::parse(&link)?;
+    if !profile.same_server(&parsed) || profile.name != parsed.name {
+        return Err("Параметры профиля нельзя перенести без потери");
+    }
+    Ok(link)
+}
+
+fn encode(profile: &Profile) -> Result<String, &'static str> {
+    if matches!(profile.protocol, Protocol::WireGuard | Protocol::AmneziaWg) {
+        return crate::wireguard::share(profile);
+    }
     if profile.protocol.uses_sing_box() {
         return crate::native_protocols::share(profile);
     }
@@ -29,9 +53,9 @@ pub fn share_link(profile: &Profile) -> Result<String, &'static str> {
         .map_err(|_| "Некорректный адрес сервера")?;
     url.set_port(Some(profile.port))
         .map_err(|_| "Некорректный порт")?;
-    url.set_username(&profile.credential)
+    url.set_username(&component(&profile.credential))
         .map_err(|_| "Некорректные данные доступа")?;
-    url.set_fragment(Some(&profile.name));
+    url.set_fragment(Some(&component(&profile.name)));
     {
         let mut query = url.query_pairs_mut();
         match &profile.tls {
@@ -71,8 +95,13 @@ pub fn share_link(profile: &Profile) -> Result<String, &'static str> {
             Transport::Tcp => {
                 query.append_pair("type", "tcp");
             }
-            Transport::Ws { path, host } => {
-                query.append_pair("type", "ws").append_pair("path", path);
+            Transport::Ws { path, host } | Transport::HttpUpgrade { path, host } => {
+                let kind = if matches!(profile.transport, Transport::Ws { .. }) {
+                    "ws"
+                } else {
+                    "httpupgrade"
+                };
+                query.append_pair("type", kind).append_pair("path", path);
                 if let Some(host) = host {
                     query.append_pair("host", host);
                 }
@@ -96,7 +125,5 @@ pub fn share_link(profile: &Profile) -> Result<String, &'static str> {
             query.append_pair("flow", flow);
         }
     }
-    let link = url.to_string();
-    crate::import_links(&link).map_err(|e| e.reason)?;
-    Ok(link)
+    Ok(url.to_string().replace('+', "%20"))
 }

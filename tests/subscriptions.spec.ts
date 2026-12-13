@@ -75,9 +75,13 @@ test("subscription consent defaults, protected edit and HWID are explicit", asyn
   await page
     .getByRole("button", { name: "HWID устройства", exact: true })
     .click();
+  await expect(page.locator("#device-id")).toHaveValue("");
+  await page.locator("[data-hwid-reveal]").click();
   await expect(
     page.getByRole("textbox", { name: "HWID", exact: true }),
   ).toHaveValue("synthetic-installation-id");
+  await page.locator("[data-hwid-reveal]").click();
+  await expect(page.locator("#device-id")).toHaveValue("");
   await page
     .locator("#hwid-dialog")
     .getByRole("button", { name: "Закрыть", exact: true })

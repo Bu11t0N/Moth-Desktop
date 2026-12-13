@@ -1,10 +1,26 @@
 //! Subscription lifecycle. Android Moth format/header behavior is the reference;
 //! see THIRD_PARTY.md. URLs and device identifiers are credential-bearing data.
-use crate::{Library, Profile};
+use crate::{Library, Profile, ProviderMetadata, SubscriptionChange, SubscriptionIdentity};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use url::Url;
 use uuid::Uuid;
+
+// 0.3.8 read Android's updatedAt (milliseconds) as seconds. Such a timestamp
+// prevents scheduled refresh for centuries and shows an invalid calendar year.
+pub(crate) fn update_seconds(value: u64) -> u64 {
+    if value > 253_402_300_799 {
+        value / 1000
+    } else {
+        value
+    }
+}
+fn read_update<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    Ok(Option::<u64>::deserialize(d)?.map(update_seconds))
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SubscriptionDevice {
     pub os: String,
     pub os_version: String,
@@ -14,6 +30,7 @@ pub struct SubscriptionDevice {
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Quota {
+    pub provider: ProviderMetadata,
     pub used_bytes: Option<u64>,
     pub total_bytes: Option<u64>,
     pub expires: Option<u64>,
@@ -28,6 +45,7 @@ impl Quota {
             })
             .collect();
         Self {
+            provider: Default::default(),
             used_bytes: if fields.contains_key("upload") || fields.contains_key("download") {
                 Some(
                     fields
@@ -68,12 +86,14 @@ pub struct Subscription {
     pub generation: u64,
     #[serde(default)]
     pub last_attempt: Option<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_update")]
     pub last_success: Option<u64>,
     #[serde(default)]
     pub last_error: Option<String>,
     #[serde(default)]
     pub quota: Quota,
+    #[serde(default)]
+    pub history: Vec<SubscriptionChange>,
 }
 pub fn default_agent() -> String {
     format!("Moth/{}", env!("CARGO_PKG_VERSION"))
@@ -97,6 +117,9 @@ pub struct SubscriptionInput {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionSummary {
+    pub last_changed: Option<u64>,
+    pub has_provider: bool,
+    pub https: bool,
     pub id: Uuid,
     pub name: String,
     pub profiles: Vec<Uuid>,
@@ -114,6 +137,9 @@ pub struct SubscriptionSummary {
 impl Subscription {
     pub fn summary(&self) -> SubscriptionSummary {
         SubscriptionSummary {
+            last_changed: self.history.first().map(|entry| entry.at),
+            has_provider: self.quota.provider != ProviderMetadata::default(),
+            https: subscription_url(&self.url, false).is_ok(),
             id: self.id,
             name: self.name.clone(),
             profiles: self.profiles.clone(),
@@ -126,7 +152,12 @@ impl Subscription {
             last_attempt: self.last_attempt,
             last_success: self.last_success,
             last_error: self.last_error.clone(),
-            quota: self.quota.clone(),
+            quota: Quota {
+                used_bytes: self.quota.used_bytes,
+                total_bytes: self.quota.total_bytes,
+                expires: self.quota.expires,
+                ..Default::default()
+            },
         }
     }
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -140,10 +171,7 @@ impl Subscription {
         if !matches!(self.refresh_hours, 0 | 6 | 12 | 24) {
             return Err("Недопустимый интервал обновления");
         }
-        if self.user_agent.is_empty()
-            || self.user_agent.len() > 160
-            || !self.user_agent.bytes().all(|b| (32..127).contains(&b))
-        {
+        if !crate::providers::printable(&self.user_agent, 160) {
             return Err("User-Agent должен содержать печатные ASCII-символы");
         }
         Ok(())
@@ -171,20 +199,43 @@ impl Subscription {
         hwid: Uuid,
         device: &SubscriptionDevice,
     ) -> Result<BTreeMap<String, String>, &'static str> {
+        self.request_headers(
+            destination,
+            &SubscriptionIdentity {
+                hwid_enabled: true,
+                device_enabled: true,
+                hwid: hwid.to_string(),
+                device: device.clone(),
+                user_agent: default_agent(),
+            },
+        )
+    }
+    pub fn request_headers(
+        &self,
+        destination: &Url,
+        identity: &SubscriptionIdentity,
+    ) -> Result<BTreeMap<String, String>, &'static str> {
         let original = subscription_url(&self.url, self.allow_http)?;
+        let device = &identity.device;
+        let agent = if self.user_agent.is_empty() {
+            &identity.user_agent
+        } else {
+            &self.user_agent
+        };
         let mut out = BTreeMap::from([
-            ("User-Agent".into(), self.user_agent.clone()),
+            ("User-Agent".into(), agent.clone()),
             (
                 "Accept".into(),
                 "text/plain, application/yaml, application/json, application/octet-stream".into(),
             ),
         ]);
         if self.send_hwid
+            && identity.hwid_enabled
             && original.origin() == destination.origin()
             && destination.scheme() == "https"
         {
-            out.insert("x-hwid".into(), hwid.to_string());
-            if self.send_device_info {
+            out.insert("x-hwid".into(), identity.hwid.clone());
+            if self.send_device_info && identity.device_enabled {
                 for (key, value, max) in [
                     ("x-device-os", &device.os, 64),
                     ("x-ver-os", &device.os_version, 64),
@@ -222,6 +273,12 @@ impl Library {
         if input.id.is_some() && previous.is_none() {
             return Err("Подписка не найдена");
         }
+        let changed_url =
+            !input.url.trim().is_empty() && previous.is_some_and(|s| s.url != input.url.trim());
+        if changed_url && (input.send_hwid || input.send_device_info) {
+            return Err("После замены ссылки разрешите передачу данных отдельно");
+        }
+        let metadata = previous.filter(|_| !changed_url);
         let source = Subscription {
             id,
             name: input.name.trim().into(),
@@ -242,10 +299,11 @@ impl Library {
             generation: previous
                 .map(|s| s.generation.saturating_add(1))
                 .unwrap_or(0),
-            last_attempt: previous.and_then(|s| s.last_attempt),
-            last_success: previous.and_then(|s| s.last_success),
+            last_attempt: metadata.and_then(|s| s.last_attempt),
+            last_success: metadata.and_then(|s| s.last_success),
             last_error: None,
-            quota: previous.map(|s| s.quota.clone()).unwrap_or_default(),
+            quota: metadata.map(|s| s.quota.clone()).unwrap_or_default(),
+            history: metadata.map(|s| s.history.clone()).unwrap_or_default(),
         };
         source.validate()?;
         if self
@@ -331,6 +389,7 @@ impl Library {
             return Err("В ответе нет поддерживаемых серверов");
         }
         let new_ids: Vec<_> = seen.iter().map(|p| p.id).collect();
+        let change = SubscriptionChange::between(source, &self.profiles, &seen, now);
         let preserved: Vec<_> = self
             .profiles
             .iter()
@@ -353,9 +412,7 @@ impl Library {
         }
         let source = self.subscriptions.iter_mut().find(|s| s.id == id).unwrap();
         source.profiles = new_ids;
-        source.quota = quota;
-        source.last_success = Some(now);
-        source.last_error = None;
+        source.finish_update(quota, change);
         self.favorites
             .retain(|id| self.profiles.iter().any(|p| p.id == *id));
         if self
