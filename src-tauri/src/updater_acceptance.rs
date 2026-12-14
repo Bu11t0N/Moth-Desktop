@@ -103,7 +103,7 @@ async fn check(app: &tauri::AppHandle) -> Result<(), &'static str> {
         return Err("profile contents changed");
     }
     let expected = if restarted && expectation == "success" {
-        "0.4.1"
+        "0.4.2"
     } else {
         "0.3.8"
     };
