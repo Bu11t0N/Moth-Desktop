@@ -6,8 +6,11 @@ For 0.4.0 use the [release files](https://github.com/Bu11t0N/Moth-Desktop/releas
 and the [installation instructions](../README.md#install-or-upgrade).
 The Windows ZIP is for manual service setup.
 
-The Settings page checks the fixed Moth Desktop GitHub release feed. The shared
-Rust verifier accepts only bounded metadata signed by the compiled public key,
+In 0.4.1, open **Updates** to check the fixed Moth Desktop GitHub release feed.
+The page shows the current and available versions. Select **Download and install**
+to start explicitly; you can cancel an active download. If you leave the page
+while it is downloading, return and choose **Install** to continue.
+Settings also retains the manual update controls. The shared Rust verifier accepts only bounded metadata signed by the compiled public key,
 this application identifier, IPC 2 and a strictly newer three-part version. Both
 platform artifacts have exact versioned repository URLs, sizes, SHA-256 and
 independent package signatures. HTTPS and SHA-256 alone are insufficient. There

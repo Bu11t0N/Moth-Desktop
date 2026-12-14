@@ -1,31 +1,37 @@
-Moth Desktop 0.4.0
+Moth Desktop 0.4.1
 
 English
 
+• Updates has a dedicated page with cancellation and signature verification.
+• Diagnostics has filterable, in-memory session logs with export preview.
+• Improved Android profile restore, mixed-link imports and Xray transport compatibility.
 • Transfer supported profiles via QR images or links. Create a personal copy before editing subscription entries.
 • Review subscription changes and quota warnings, choose a User-Agent and control device data sharing per source.
 • Filter and check server groups, select a server from fresh results, import or export text routing rules, and inspect connections by application.
 • Failed health checks no longer disconnect a live tunnel when automatic recovery is disabled.
 
-Some Android profiles still cannot be imported or connected. Improving compatibility with those formats is planned for 0.4.1. Full AmneziaWG and arbitrary engine configurations are not supported. Links and QR codes can contain credentials. Do not post them in reports.
+Some Android profiles still cannot be imported or connected. Full AmneziaWG and arbitrary engine configurations are not supported. Links and QR codes can contain credentials. Do not post them in reports.
 
 Back up your library, disconnect and quit Moth from the tray before upgrading.
-Windows x64: run Moth-0.4.0-windows-x64-setup.exe, approve service installation, then launch Moth Desktop from Start. Microsoft Edge WebView2 Runtime is required. The ZIP is for manual installation, not in-app upgrades.
-Ubuntu 24.04 x64: run sudo apt install ./Moth-0.4.0-linux-x64.deb in the download directory. Requires systemd-resolved and a password-protected Secret Service keyring.
+Windows x64: run Moth-0.4.1-windows-x64-setup.exe, approve service installation, then launch Moth Desktop from Start. Microsoft Edge WebView2 Runtime is required. The ZIP is for manual installation, not in-app upgrades.
+Ubuntu 24.04 x64: run sudo apt install ./Moth-0.4.1-linux-x64.deb in the download directory. Requires systemd-resolved and a password-protected Secret Service keyring.
 
 Use the published SHA256SUMS to check downloads. Update signatures are separate from Windows Authenticode. Proxy mode covers only configured apps. The optional persistent network block remains active after Disconnect or Exit until explicitly released in Settings.
 
 Русский
 
+• Отдельная вкладка обновлений с отменой загрузки и проверкой подписи.
+• Журнал в диагностике с фильтрами и предпросмотром экспорта.
+• Улучшен импорт смешанных списков, резервных копий Android и параметров Xray.
 • Переносите поддерживаемые профили по ссылке или изображению QR-кода. Чтобы изменить сервер из подписки, создайте личную копию.
 • Просматривайте изменения подписок и предупреждения об остатке трафика. Настраивайте User-Agent и разрешайте передачу данных устройства отдельно для каждого источника.
 • Проверяйте группы серверов, выбирайте сервер по свежему замеру, переносите текстовые правила маршрутизации и просматривайте соединения по приложениям.
 • При выключенном автовосстановлении неудачные проверки связи больше не прерывают работающий туннель.
 
-Некоторые профили Android пока не импортируются или не подключаются. Расширение совместимости запланировано на 0.4.1. Полной поддержки AmneziaWG и произвольных конфигураций ядер нет. Ссылки и QR-коды могут содержать ключи доступа. Не публикуйте их в отчётах об ошибках.
+Некоторые профили Android пока не импортируются или не подключаются. Полной поддержки AmneziaWG и произвольных конфигураций ядер нет. Ссылки и QR-коды могут содержать ключи доступа. Не публикуйте их в отчётах об ошибках.
 
 Перед обновлением сделайте резервную копию библиотеки, отключите VPN и завершите Moth через значок в трее.
-Windows x64: запустите Moth-0.4.0-windows-x64-setup.exe, разрешите установку службы и откройте Moth Desktop из меню «Пуск». Нужен Microsoft Edge WebView2 Runtime. ZIP предназначен для ручной установки, а не для встроенных обновлений.
-Ubuntu 24.04 x64: в папке загрузки выполните sudo apt install ./Moth-0.4.0-linux-x64.deb. Нужны systemd-resolved и защищённая паролем связка ключей Secret Service.
+Windows x64: запустите Moth-0.4.1-windows-x64-setup.exe, разрешите установку службы и откройте Moth Desktop из меню «Пуск». Нужен Microsoft Edge WebView2 Runtime. ZIP предназначен для ручной установки, а не для встроенных обновлений.
+Ubuntu 24.04 x64: в папке загрузки выполните sudo apt install ./Moth-0.4.1-linux-x64.deb. Нужны systemd-resolved и защищённая паролем связка ключей Secret Service.
 
 Проверьте загрузку по SHA256SUMS из этого выпуска. Подпись обновлений не является подписью Windows Authenticode. Режим прокси охватывает только настроенные приложения. Постоянная блокировка сети, если она включена, сохраняется после отключения и выхода, пока вы не снимете её в настройках.
