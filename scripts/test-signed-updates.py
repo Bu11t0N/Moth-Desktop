@@ -109,14 +109,18 @@ def main():
     run('node','scripts/fetch-policy-assets.mjs',cwd=source)
     configurations={name:(source/name).read_text(encoding='utf-8') for name in ('Cargo.toml','package.json','src-tauri/tauri.conf.json','scripts/Service.ps1')}
     original_lock=(source/'Cargo.lock').read_text()
+    current_version=json.loads(configurations['package.json'])['version']
     if not windows:
         linux=source/'src-tauri/tauri.linux.conf.json'
         linux.write_text(linux.read_text().replace('../target/release/','../target/debug/'))
     try:
-        for version,variant in [('0.3.8','baseline'),('0.4.2','candidate')]:
+        for version,variant in [('0.3.8','baseline'),(current_version,'candidate')]:
             for name,original in configurations.items():
-                (source/name).write_text(original.replace('0.4.2',version),encoding='utf-8')
-            lock=re.sub(r'(\[\[package\]\]\nname = "moth-[^"]+"\nversion = ")0\.4\.1(")',lambda match:match[1]+version+match[2],original_lock)
+                (source/name).write_text(original.replace(current_version,version),encoding='utf-8')
+            pattern=r'(\[\[package\]\]\nname = "moth-[^"]+"\nversion = ")'+re.escape(current_version)+r'(")'
+            lock, changed=re.subn(pattern,lambda match:match[1]+version+match[2],original_lock)
+            if not changed:
+                raise RuntimeError('No workspace package versions found in the fixture Cargo.lock')
             (source/'Cargo.lock').write_text(lock)
             run('cargo','build','-p','moth-service','-p','moth-maintenance','--locked',cwd=source)
             arguments=['desktop:build','--','--debug']+(['--no-bundle'] if windows else ['--bundles','deb'])
