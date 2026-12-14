@@ -361,6 +361,10 @@ def main():
                 if run("curl","--fail","--silent","--noproxy","*","--interface","moth-ci-host","--max-time","3",f"http://{host}:18080/released").returncode:
                     raise RuntimeError("Administrator release did not restore direct peers")
             restored()
+            # Type=simple can be active before the authenticated IPC socket is
+            # listening. Test GUI lifecycle only after this fresh daemon is ready.
+            wait(lambda: cli(users[0], "--status").get("systemTunnel") is True,
+                 "Restarted daemon never became ready for the native GUI")
             # Actual GTK/WebKit windows under an ordinary user, with a real XFCE
             # tray host and separately without any tray host. No fake IPC state.
             gui = root / "moth-desktop"
