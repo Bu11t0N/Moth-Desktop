@@ -2,6 +2,14 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 0.4.1 (unreleased)
+
+- **Updates:** The Updates page checks for a signed release when opened. Start installation yourself, follow the download progress, or cancel the download.
+- **Logs:** Diagnostics includes a live session log with filters and a preview before copying or exporting. It keeps up to 256 events in memory and excludes server URLs and credentials.
+- **Compatibility:** Mixed URI lists keep valid servers and flag skipped links. Partial subscription updates preserve previously saved servers, and Android backups keep edits to profiles. Added support for more Xray transport parameters and made connection checks honor the selected HTTPS URL.
+
+These improvements do not guarantee compatibility with every Android provider configuration.
+
 ## [0.4.0](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
 
 ### Profiles and subscriptions
