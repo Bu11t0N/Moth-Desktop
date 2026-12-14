@@ -113,6 +113,18 @@ fn mutate(
 }
 #[tauri::command]
 fn import_servers(text: String, state: tauri::State<AppState>) -> Result<Snapshot, String> {
+    let result = import_server_text(text, &state);
+    state.diagnostics.record(
+        match &result {
+            Ok(snapshot) if snapshot.import_warning.is_some() => diagnostics::Code::ImportPartial,
+            Ok(_) => diagnostics::Code::ImportSucceeded,
+            Err(_) => diagnostics::Code::ImportFailed,
+        },
+        None,
+    );
+    result
+}
+fn import_server_text(text: String, state: &AppState) -> Result<Snapshot, String> {
     if let Some(policy) = moth_core::inspect_clash_policy(&text).map_err(str::to_owned)? {
         if policy.preview.issues.is_empty()
             || !policy.preview.groups.is_empty()
@@ -126,7 +138,7 @@ fn import_servers(text: String, state: tauri::State<AppState>) -> Result<Snapsho
         }
     }
     let list = moth_core::import_server_list(&text).map_err(|e| e.to_string())?;
-    let mut saved = mutate(&state, |library| {
+    let mut saved = mutate(state, |library| {
         library.add(list.profiles);
         library.validate().map_err(str::to_owned)
     })?;
@@ -206,6 +218,15 @@ async fn probe_server(
     id: Uuid,
     state: tauri::State<'_, AppState>,
 ) -> Result<moth_engine::ProbeResult, ProbeFailure> {
+    let result = run_probe(id, &state).await;
+    state.diagnostics.probe(match &result {
+        Ok(probe) => Ok(probe.latency_ms),
+        Err(ProbeFailure::Check { code }) => Err(Some(*code)),
+        Err(ProbeFailure::Detail(_)) => Err(None),
+    });
+    result
+}
+async fn run_probe(id: Uuid, state: &AppState) -> Result<moth_engine::ProbeResult, ProbeFailure> {
     let _probe = state
         .probe_gate
         .try_lock()

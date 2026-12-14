@@ -1,0 +1,62 @@
+.log-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.log-card .log-heading h2,
+.log-card label {
+  margin: 0;
+}
+.log-heading span {
+  font-size: 12px;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
+  margin-left: 6px;
+}
+.log-card .library-toolbar {
+  margin: 14px 0;
+}
+.log-card .dialog-actions {
+  flex-wrap: wrap;
+}
+.log-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.log-table time,
+.log-level {
+  font:
+    12px/1.5 Consolas,
+    monospace;
+  white-space: nowrap;
+}
+.log-level {
+  display: block;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.log-info {
+  color: #b0d7b4;
+}
+.log-warning {
+  color: #ecc680;
+}
+.log-error {
+  color: #ff9a94;
+}
+[data-theme="light"] .log-info {
+  color: #34633e;
+}
+[data-theme="light"] .log-warning {
+  color: #854909;
+}
+[data-theme="light"] .log-error {
+  color: #ac3329;
+}
+[data-theme="light"] .log-card label {
+  color: #384b3b;
+}

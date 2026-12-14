@@ -485,6 +485,12 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
         state.diagnostics.record(
             if failure.is_some() {
                 crate::diagnostics::Code::SubscriptionFailed
+            } else if snapshot
+                .subscriptions
+                .iter()
+                .any(|s| s.id == id && s.skipped_links > 0)
+            {
+                crate::diagnostics::Code::SubscriptionPartial
             } else {
                 crate::diagnostics::Code::SubscriptionSucceeded
             },

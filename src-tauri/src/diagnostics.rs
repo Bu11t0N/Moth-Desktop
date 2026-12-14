@@ -19,11 +19,22 @@ pub enum Code {
     DisconnectStarted,
     Recovering,
     ServiceUnavailable,
+    ImportSucceeded,
+    ImportPartial,
+    ImportFailed,
+    ProbeSucceeded,
+    ProbeError,
     SubscriptionStarted,
     SubscriptionSucceeded,
+    SubscriptionPartial,
     SubscriptionFailed,
     UpdateCheck,
+    UpdateAvailable,
+    UpdateCurrent,
     UpdateDownload,
+    UpdateCancelled,
+    UpdateReady,
+    UpdateRequested,
     UpdateInstall,
     UpdateSuccess,
     UpdateFailed,
@@ -44,6 +55,8 @@ pub struct Event {
     pub category: &'static str,
     pub code: Code,
     pub reason: Option<moth_ipc::ErrorCode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<u64>,
 }
 #[derive(Default)]
 struct Inner {
@@ -55,6 +68,37 @@ struct Inner {
 #[derive(Default)]
 pub struct Journal(Mutex<Inner>);
 impl Journal {
+    pub fn probe(&self, result: Result<u64, Option<moth_ipc::ErrorCode>>) {
+        if let Ok(mut inner) = self.0.lock() {
+            match result {
+                Ok(ms) => append(&mut inner, Code::ProbeSucceeded, None, Some(ms)),
+                Err(reason) => push(&mut inner, Code::ProbeError, reason),
+            }
+        }
+    }
+
+    fn update_phase(&self, phase: &str) {
+        let code = match phase {
+            "checking" => Code::UpdateCheck,
+            "available" => Code::UpdateAvailable,
+            "current" => Code::UpdateCurrent,
+            "downloading" => Code::UpdateDownload,
+            "cancelled" => Code::UpdateCancelled,
+            "ready" => Code::UpdateReady,
+            "authorizing" => Code::UpdateRequested,
+            "installing" => Code::UpdateInstall,
+            "complete" | "installed" | "success" => Code::UpdateSuccess,
+            "error" => Code::UpdateFailed,
+            _ => return,
+        };
+        if let Ok(mut inner) = self.0.lock() {
+            if inner.last_update != Some(code) {
+                push(&mut inner, code, None);
+                inner.last_update = Some(code);
+            }
+        }
+    }
+
     pub fn record(&self, code: Code, reason: Option<moth_ipc::ErrorCode>) {
         if let Ok(mut inner) = self.0.lock() {
             push(&mut inner, code, reason);
@@ -94,12 +138,28 @@ impl Journal {
     }
 }
 fn push(inner: &mut Inner, code: Code, reason: Option<moth_ipc::ErrorCode>) {
+    append(inner, code, reason, None);
+}
+fn append(
+    inner: &mut Inner,
+    code: Code,
+    reason: Option<moth_ipc::ErrorCode>,
+    latency_ms: Option<u64>,
+) {
     let category = match code {
-        Code::SubscriptionStarted | Code::SubscriptionSucceeded | Code::SubscriptionFailed => {
-            "subscription"
-        }
+        Code::ImportSucceeded | Code::ImportPartial | Code::ImportFailed => "import",
+        Code::ProbeSucceeded | Code::ProbeError => "probe",
+        Code::SubscriptionStarted
+        | Code::SubscriptionSucceeded
+        | Code::SubscriptionPartial
+        | Code::SubscriptionFailed => "subscription",
         Code::UpdateCheck
+        | Code::UpdateAvailable
+        | Code::UpdateCurrent
         | Code::UpdateDownload
+        | Code::UpdateCancelled
+        | Code::UpdateReady
+        | Code::UpdateRequested
         | Code::UpdateInstall
         | Code::UpdateSuccess
         | Code::UpdateFailed => "update",
@@ -110,12 +170,18 @@ fn push(inner: &mut Inner, code: Code, reason: Option<moth_ipc::ErrorCode>) {
     };
     let level = match code {
         Code::ConnectFailed
+        | Code::ImportFailed
+        | Code::ProbeError
         | Code::SubscriptionFailed
         | Code::UpdateFailed
         | Code::StorageFailed
         | Code::GuardFailed
         | Code::AutostartFailed => "error",
-        Code::ServiceUnavailable | Code::Recovering | Code::CheckFailed => "warning",
+        Code::ServiceUnavailable
+        | Code::Recovering
+        | Code::CheckFailed
+        | Code::ImportPartial
+        | Code::SubscriptionPartial => "warning",
         _ => "info",
     };
     inner.events.push_back(Event {
@@ -127,6 +193,7 @@ fn push(inner: &mut Inner, code: Code, reason: Option<moth_ipc::ErrorCode>) {
         category,
         code,
         reason,
+        latency_ms,
     });
     while inner.events.len() > 256 {
         inner.events.pop_front();
@@ -143,23 +210,9 @@ pub fn observe(app: &tauri::AppHandle, state: Option<&moth_ipc::TunnelState>) {
     }
 }
 pub fn update(app: &tauri::AppHandle, phase: &str) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let code = match phase {
-        "checking" => Code::UpdateCheck,
-        "downloading" => Code::UpdateDownload,
-        "installing" => Code::UpdateInstall,
-        "complete" | "installed" | "success" => Code::UpdateSuccess,
-        "error" => Code::UpdateFailed,
-        _ => return,
-    };
-    if let Ok(mut inner) = state.diagnostics.0.lock() {
-        if inner.last_update != Some(code) {
-            push(&mut inner, code, None);
-            inner.last_update = Some(code);
-        }
-    };
+    if let Some(state) = app.try_state::<AppState>() {
+        state.diagnostics.update_phase(phase);
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +248,63 @@ pub fn clear_diagnostics(state: tauri::State<AppState>) -> Result<Snapshot, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn probes_expose_only_timing_or_a_typed_error() {
+        let journal = Journal::default();
+        journal.probe(Ok(42));
+        journal.probe(Err(Some(moth_ipc::ErrorCode::ProbeTls)));
+        journal.probe(Err(None));
+        let inner = journal.0.lock().unwrap();
+        let events = serde_json::to_value(&inner.events).unwrap();
+        assert_eq!(events[0]["latencyMs"], 42);
+        assert_eq!(events[0]["code"], "probeSucceeded");
+        assert_eq!(events[0]["category"], "probe");
+        assert_eq!(events[1]["code"], "probeError");
+        assert_eq!(events[1]["level"], "error");
+        assert_eq!(events[1]["reason"], "probeTls");
+        assert!(events[1].get("latencyMs").is_none());
+        assert!(events[2]["reason"].is_null());
+    }
+
+    #[test]
+    fn update_progress_records_stage_changes_not_bytes_or_messages() {
+        let journal = Journal::default();
+        for phase in [
+            "checking",
+            "available",
+            "downloading",
+            "downloading",
+            "cancelled",
+            "https://private.invalid/?token=sample-secret",
+            "downloading",
+            "ready",
+            "authorizing",
+        ] {
+            journal.update_phase(phase);
+        }
+        let inner = journal.0.lock().unwrap();
+        let events = serde_json::to_value(&inner.events).unwrap();
+        let codes: Vec<_> = events
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["code"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            codes,
+            [
+                "updateCheck",
+                "updateAvailable",
+                "updateDownload",
+                "updateCancelled",
+                "updateDownload",
+                "updateReady",
+                "updateRequested"
+            ]
+        );
+        assert!(!events.to_string().contains("sample-secret"));
+    }
+
     #[test]
     fn bounded_events_have_no_free_text_or_sensitive_context() {
         let journal = Journal::default();
