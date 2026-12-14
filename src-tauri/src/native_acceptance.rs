@@ -3,7 +3,7 @@
 use std::{io::Read, path::PathBuf, sync::atomic::Ordering, time::Duration};
 use tauri::Manager;
 
-fn enabled() -> bool {
+pub(super) fn fixture_enabled() -> bool {
     std::env::var("MOTH_NATIVE_TRAY_TEST").as_deref() == Ok("1")
         && ((std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && matches!(
@@ -17,7 +17,7 @@ fn output() -> PathBuf {
         .join("native-tray-result.json")
 }
 pub fn record_exit() {
-    if enabled() {
+    if fixture_enabled() {
         assert!(
             output().is_file(),
             "native lifecycle assertions must finish before exit"
@@ -74,10 +74,26 @@ async fn exercise(app: &tauri::AppHandle) -> Result<(), &'static str> {
             .map_err(|_| "native import task failed")?
             .map_err(|_| "native import failed")?;
     let id = snapshot.selected.ok_or("fixture selection missing")?;
-    let state = super::connect_vpn(id, app.state(), app.clone())
-        .await
-        .map_err(|_| "native connect command failed")?;
+    let state = match super::connect_vpn(id, app.state(), app.clone()).await {
+        Ok(state) => state,
+        Err(_) => {
+            // The production status command returns only bounded phase/error codes.
+            // Never print the fixture URI, credentials, or raw command errors.
+            match super::tunnel_call(moth_ipc::Command::ConnectionStatus {}).await {
+                Ok(status) => eprintln!(
+                    "Native fixture connect failed: phase={:?}, error={:?}, owned={}",
+                    status.phase, status.error, status.owned_by_caller
+                ),
+                Err(_) => eprintln!("Native fixture connect failed: status unavailable"),
+            }
+            return Err("native connect command failed");
+        }
+    };
     if state.phase != moth_ipc::TunnelPhase::Connected || !state.owned_by_caller {
+        eprintln!(
+            "Native fixture TUN not verified: phase={:?}, error={:?}, owned={}",
+            state.phase, state.error, state.owned_by_caller
+        );
         return Err("native connect did not verify real TUN");
     }
     let window = app
@@ -139,7 +155,7 @@ async fn close_state(window: &tauri::WebviewWindow, fallback: bool) -> Result<()
     }
 }
 pub fn start(app: &tauri::AppHandle) {
-    if !enabled() {
+    if !fixture_enabled() {
         return;
     }
     let app = app.clone();

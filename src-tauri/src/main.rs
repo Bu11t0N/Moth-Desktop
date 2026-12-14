@@ -357,6 +357,17 @@ async fn tunnel_call(command: moth_ipc::Command) -> Result<moth_ipc::ConnectionS
             }
             other => other,
         };
+        #[cfg(debug_assertions)]
+        if native_acceptance::fixture_enabled() {
+            match &response {
+                Err(error) => eprintln!("Native fixture IPC error: {error}"),
+                Ok(reply) => {
+                    if let moth_ipc::Reply::Failure { code } = &reply.result {
+                        eprintln!("Native fixture service error: {code:?}");
+                    }
+                }
+            }
+        }
         match response.map_err(|e| e.to_string())?.result {
             moth_ipc::Reply::Tunnel(state) => Ok(state.into()),
             moth_ipc::Reply::Connection(state) => Ok(state),
