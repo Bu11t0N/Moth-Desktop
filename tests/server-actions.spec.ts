@@ -7,6 +7,7 @@ const matrix =
 
 async function open(page: Page) {
   await page.addInitScript((data) => {
+    localStorage.setItem("moth.experience.v1", JSON.stringify({ editServers: true }));
     const w = window as any;
     w.isTauri = true;
     w.exportsSent = [];

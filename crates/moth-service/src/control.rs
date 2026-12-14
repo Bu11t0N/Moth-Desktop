@@ -1,13 +1,13 @@
 use moth_ipc::{Command, EngineInfo, ErrorCode, Health, Reply, Request, PROTOCOL_VERSION};
 use std::time::Duration;
-use tokio::{sync::Mutex, time::timeout};
+use tokio::{sync::Semaphore, time::timeout};
 
 pub async fn dispatch(
     request: &Request,
     caller: &str,
     engines: &moth_engine::EngineSet,
     health: &Health,
-    gate: &Mutex<()>,
+    gate: &Semaphore,
     tunnel: &crate::tunnel::Controller,
     development: bool,
 ) -> Reply {
@@ -186,7 +186,9 @@ pub async fn dispatch(
             Command::Connect { .. } | Command::Disconnect {} => Reply::Failure {
                 code: ErrorCode::Unsupported,
             },
-            Command::Probe { link, health_url } => match gate.try_lock() {
+            Command::Probe { link, .. } | Command::ProbeWithOptions { link, .. } => match gate
+                .try_acquire()
+            {
                 Err(_) => Reply::Failure {
                     code: ErrorCode::Busy,
                 },
@@ -210,12 +212,26 @@ pub async fn dispatch(
                     match moth_core::import_links(link) {
                         Ok(mut profiles) if profiles.len() == 1 => {
                             let profile = profiles.remove(0);
-                            let url = health_url
-                                .as_deref()
-                                .unwrap_or(moth_core::DEFAULT_HEALTH_URL);
+                            let (url, mode, timeout_ms, budget) = match &request.command {
+                                Command::ProbeWithOptions {
+                                    url,
+                                    mode,
+                                    timeout_ms,
+                                    ..
+                                } => (url.as_str(), *mode, *timeout_ms, Duration::from_secs(42)),
+                                Command::Probe { health_url, .. } => (
+                                    health_url
+                                        .as_deref()
+                                        .unwrap_or(moth_core::DEFAULT_HEALTH_URL),
+                                    moth_core::ProbeMode::Full,
+                                    moth_core::DEFAULT_PROBE_TIMEOUT_MS,
+                                    Duration::from_secs(25),
+                                ),
+                                _ => unreachable!(),
+                            };
                             match timeout(
-                                Duration::from_secs(25),
-                                engines.probe_with_health_url(&profile, url),
+                                budget,
+                                engines.probe_with_options(&profile, url, mode, timeout_ms),
                             )
                             .await
                             {

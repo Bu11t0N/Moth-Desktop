@@ -38,6 +38,13 @@ pub enum Command {
         #[serde(default, rename = "healthUrl", skip_serializing_if = "Option::is_none")]
         health_url: Option<String>,
     },
+    ProbeWithOptions {
+        link: String,
+        url: String,
+        mode: moth_core::ProbeMode,
+        #[serde(rename = "timeoutMs")]
+        timeout_ms: u32,
+    },
     Connect {
         link: String,
     },
@@ -96,6 +103,14 @@ impl Drop for ProfileLink {
         self.link.zeroize();
     }
 }
+/// Longer waits are needed only for a bounded, explicitly configured probe.
+fn response_timeout(command: &Command) -> std::time::Duration {
+    std::time::Duration::from_secs(if matches!(command, Command::ProbeWithOptions { .. }) {
+        45
+    } else {
+        30
+    })
+}
 impl Drop for Command {
     fn drop(&mut self) {
         use zeroize::Zeroize;
@@ -103,6 +118,7 @@ impl Drop for Command {
             document.zeroize();
         }
         if let Self::Probe { link, .. }
+        | Self::ProbeWithOptions { link, .. }
         | Self::Connect { link }
         | Self::ConnectWithPolicy { link, .. }
         | Self::BeginConnection { link, .. } = self
@@ -385,6 +401,18 @@ mod tests {
             let cmd: Command = serde_json::from_value(json.clone()).unwrap();
             assert_eq!(serde_json::to_value(&cmd).unwrap(), json);
         }
+    }
+    #[test]
+    fn accepts_typed_probe_options_without_changing_legacy_wire() {
+        let wire = serde_json::json!({
+            "kind":"probeWithOptions","link":"synthetic",
+            "url":"https://probe.invalid/", "mode":"latency","timeoutMs":30_000
+        });
+        let cmd: Command = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(cmd).unwrap(), wire);
+        let mut bad = wire;
+        bad["mode"] = serde_json::json!("unrecognized");
+        assert!(serde_json::from_value::<Command>(bad).is_err());
     }
     #[test]
     fn rejects_wrong_correlation_and_version() {

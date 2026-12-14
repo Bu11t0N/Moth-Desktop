@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::{fs, io::Write};
 use zeroize::Zeroizing;
 pub mod autostart;
+mod split;
+pub use split::verify_only_apps;
 /// Non-identifying OS/version/model headers. No host name, account or serial.
 pub fn subscription_device() -> moth_core::SubscriptionDevice {
     #[cfg(windows)]

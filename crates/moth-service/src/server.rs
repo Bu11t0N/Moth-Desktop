@@ -1,7 +1,7 @@
 use moth_ipc::{EngineInfo, Health, IpcError, Request, Response, PIPE_NAME, PROTOCOL_VERSION};
 use std::{sync::Arc, time::Duration};
 use tokio::{
-    sync::{watch, Mutex, Semaphore},
+    sync::{watch, Semaphore},
     task::JoinSet,
     time::timeout,
 };
@@ -63,7 +63,7 @@ pub async fn run(
         println!("MOTH_READY {}", std::process::id());
     }
     let capacity = Arc::new(Semaphore::new(8));
-    let gate = Arc::new(Mutex::new(()));
+    let gate = Arc::new(Semaphore::new(moth_core::MAX_PARALLEL_PROBES.into()));
     let tunnel = Arc::new(crate::tunnel::Controller::default());
     if !development {
         tunnel.restore_guard().await?;
@@ -95,7 +95,7 @@ async fn handle(
     mut pipe: tokio::net::windows::named_pipe::NamedPipeServer,
     engines: Arc<moth_engine::EngineSet>,
     health: Arc<Health>,
-    gate: Arc<Mutex<()>>,
+    gate: Arc<Semaphore>,
     sid: Option<String>,
     tunnel: Arc<crate::tunnel::Controller>,
     development: bool,

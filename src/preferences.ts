@@ -1,4 +1,5 @@
 import type { ConnectionSettings } from "./api";
+import { displayAppearance, localLanguage } from "./experience";
 let language: "ru" | "en" = "ru";
 export const currentLanguage = () => language;
 const en: Record<string, string> = {
@@ -17,6 +18,22 @@ const en: Record<string, string> = {
   "Выйти, сохранить блокировку": "Exit and keep network blocked",
   "Kill switch включается отдельно; при включении Disconnect и Exit сохраняют блокировку.": "Kill switch is enabled separately; when enabled, Disconnect and Exit retain the network block.",
   "Резервные копии и перенос Android": "Backups and Android migration",
+  "В копии есть ссылки и пароли серверов. Экспорт зашифрован. Перед восстановлением отключите VPN.":
+    "Backups contain server links and passwords. Exports are encrypted. Disconnect the VPN before restoring.",
+  "Повторите пароль для экспорта": "Repeat the export password",
+  "Пароли не совпадают.": "Passwords do not match.",
+  "По умолчанию серверы, подписки и избранное объединяются. Текущие настройки остаются.":
+    "Servers, subscriptions and favorites are merged by default. Current settings are retained.",
+  "Замена удалит текущие серверы, подписки и правила, которых нет в копии.":
+    "Replacing removes current servers, subscriptions and rules that are not in the backup.",
+  "Перед восстановлением отключите VPN и завершите проверки":
+    "Disconnect the VPN and finish any running server checks before restoring",
+  "Дождитесь отключения VPN": "Wait for the VPN to disconnect",
+  "Не удалось подтвердить, что VPN отключён": "Could not verify that the VPN is disconnected",
+  "Дождитесь обработки резервной копии": "Wait for the backup to finish processing",
+  "Не удалось создать резервную копию": "Unable to create the backup",
+  "Не удалось прочитать резервную копию": "Unable to read the backup",
+  "Не удалось проверить библиотеку": "Unable to validate the library",
   "Копия содержит ссылки и пароли серверов. Экспорт защищён отдельным паролем. HWID этого компьютера не переносится. Восстановление не меняет активное подключение; подключитесь заново для применения настроек.":
     "The backup contains server URLs and passwords. Export uses a separate password. This computer's HWID is not transferred. Restore does not change the active connection; reconnect to apply settings.",
   "Пароль резервной копии": "Backup password",
@@ -468,15 +485,9 @@ export function applyPreferences(
   root: HTMLElement,
   settings?: ConnectionSettings,
 ) {
-  language = settings?.language || "ru";
+  language = localLanguage(settings);
   document.documentElement.lang = language;
-  const theme = settings?.theme || "system";
-  document.documentElement.dataset.theme =
-    theme === "system"
-      ? matchMedia("(prefers-color-scheme: light)").matches
-        ? "light"
-        : "dark"
-      : theme;
+  displayAppearance(settings);
   localize(root);
 }
 function localize(root: HTMLElement) {

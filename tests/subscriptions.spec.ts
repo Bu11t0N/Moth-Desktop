@@ -1,5 +1,73 @@
 import { test, expect } from "@playwright/test";
 
+test("subscription refresh plan applies only changed schedules and routing choices", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      isTauri: boolean;
+      __TAURI_INTERNALS__: unknown;
+      refreshCalls: number;
+      savedPlan: unknown;
+    };
+    w.isTauri = true;
+    w.refreshCalls = 0;
+    const source = {
+      profiles: [], sendHwid: false, sendDeviceInfo: false, userAgent: "",
+      refreshHours: 0, vpnOnly: false, allowHttp: false,
+      lastAttempt: null, lastSuccess: null, lastError: null,
+      quota: { usedBytes: null, totalBytes: null, expires: null },
+    };
+    const snapshot = {
+      profiles: [], selected: null, version: "0.4.1", engines: [],
+      subscriptions: [
+        { ...source, id: "fixture-a", name: "One <provider>" },
+        { ...source, id: "fixture-b", name: "Other", sendHwid: true, vpnOnly: true },
+      ],
+      capabilities: {
+        platform: "linux", secureStorage: true, systemTunnel: true, killSwitch: false,
+      },
+    };
+    w.__TAURI_INTERNALS__ = {
+      invoke: async (command: string, args?: {
+        changes: Array<{ id: string; refreshHours: number; vpnOnly: boolean }>;
+      }) => {
+        if (command === "update_monitor_mode") return false;
+        if (command === "tunnel_status")
+          return { phase: "disconnected", ownedByCaller: false, error: null };
+        if (command === "refresh_subscription") w.refreshCalls++;
+        if (command === "save_subscription_plan") {
+          w.savedPlan = args?.changes;
+          return {
+            ...snapshot,
+            subscriptions: snapshot.subscriptions.map((s) => ({
+              ...s, ...args?.changes.find((c) => c.id === s.id),
+            })),
+          };
+        }
+        return snapshot;
+      },
+    };
+  });
+  await page.goto("/");
+  await page.locator('[data-page="settings"]').first().click();
+  await page.getByRole("button", { name: "Расписание и VPN" }).click();
+  const plan = page.locator("#subscription-plan");
+  await expect(plan.getByText("One <provider>", { exact: true })).toBeVisible();
+  await expect(plan.locator("provider")).toHaveCount(0);
+  const first = plan.locator('[data-plan-source="fixture-a"]');
+  await first.locator("select").selectOption("3");
+  await first.getByRole("checkbox").check();
+  await expect(plan.locator('[data-plan-source="fixture-b"]').getByRole("checkbox")).toBeChecked();
+  await plan.getByRole("button", { name: "Сохранить расписание" }).click();
+  await expect(plan).not.toBeVisible();
+  const state = await page.evaluate(() => {
+    const w = window as unknown as { savedPlan: unknown; refreshCalls: number };
+    return { plan: w.savedPlan, fetches: w.refreshCalls };
+  });
+  expect(state).toEqual({ plan: [{ id: "fixture-a", refreshHours: 3, vpnOnly: true }], fetches: 0 });
+});
+
 test("subscription consent defaults, protected edit and HWID are explicit", async ({
   page,
 }) => {

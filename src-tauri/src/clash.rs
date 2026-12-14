@@ -37,6 +37,7 @@ pub async fn preview_clash(
     let (document, source, quota) = match (text, subscription) {
         (Some(text), None) => (Zeroizing::new(text), None, Default::default()),
         (None, Some(id)) => {
+            let _gate = subscriptions::lock_refresh(&state)?;
             let (source, device) = {
                 let l = state.library.lock().map_err(|_| "Storage unavailable")?;
                 (
@@ -189,6 +190,10 @@ pub async fn apply_clash(
         .ok_or("The full profile has incompatible fields")?;
     let name = source.as_ref().map_or(name, |s| s.name.clone());
     let subscription = source.as_ref().map(|s| s.id);
+    {
+        let library = state.library.lock().map_err(|_| "Storage unavailable")?;
+        current(&library, source.as_ref())?;
+    }
     let (original, resolved, refresh_seconds) =
         prepare(&app, policy, source.as_ref().is_some_and(|s| s.vpn_only)).await?;
     mutate(&state, |l| {
@@ -245,6 +250,16 @@ pub async fn refresh(
         .subscription_gate
         .try_lock()
         .map_err(|_| "A refresh is already in progress")?;
+    refresh_under_gate(id, fetch_subscription, &app, &_gate).await
+}
+
+pub(crate) async fn refresh_under_gate(
+    id: Uuid,
+    fetch_subscription: bool,
+    app: &tauri::AppHandle,
+    _gate: &tokio::sync::MutexGuard<'_, ()>,
+) -> Result<Snapshot, String> {
+    let state = app.state::<AppState>();
     let (saved, source, device) = {
         let l = state.library.lock().map_err(|_| "Storage unavailable")?;
         let p = l
@@ -267,7 +282,7 @@ pub async fn refresh(
     let outcome = async {
         let mut quota = None;
         let document = if let Some(source) = source.as_ref().filter(|_| fetch_subscription) {
-            let route = crate::proxy::native_route(&app, source.vpn_only).await?;
+            let route = crate::proxy::native_route(app, source.vpn_only).await?;
             let (text, result_quota) =
                 subscriptions::download_document(source, &device, route).await?;
             quota = Some(result_quota);
@@ -279,7 +294,7 @@ pub async fn refresh(
             .policy
             .ok_or("Updated profile contains incompatible fields")?;
         let (original, resolved, refresh) =
-            prepare(&app, parsed, source.as_ref().is_some_and(|s| s.vpn_only)).await?;
+            prepare(app, parsed, source.as_ref().is_some_and(|s| s.vpn_only)).await?;
         Ok::<_, String>((original, resolved, refresh, quota))
     }
     .await;

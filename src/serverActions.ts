@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { call, type Snapshot, type Profile } from "./api";
 import { currentLanguage } from "./preferences";
+import { experiencePreferences } from "./experience";
 import "./serverActions.css";
 
 const t = (ru: string, en: string) => (currentLanguage() === "en" ? en : ru);
@@ -301,7 +302,7 @@ function openMenu(
     );
   } else {
     body.append(button(t("Переименовать", "Rename"), rename));
-    if (!connected)
+    if (!connected && experiencePreferences().editServers)
       body.append(
         button(t("Редактировать JSON", "Edit JSON"), () => edit(false)),
       );

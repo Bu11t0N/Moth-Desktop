@@ -29,6 +29,16 @@ pub struct Controller {
     generation: AtomicU64,
 }
 impl Connection {
+    fn health_period(&self) -> Duration {
+        Duration::from_secs(
+            if self.policy.health_enabled && (!self.policy.auto_reconnect || self.failures == 0) {
+                u64::from(self.policy.health_interval_seconds)
+            } else {
+                15
+            },
+        )
+    }
+
     // A non-2xx response proves the TLS path worked. Reconnecting cannot
     // repair the monitor's certificate or its HTTP rate limit.
     fn record_check(&mut self, problem: Option<ErrorCode>) -> bool {
@@ -634,14 +644,7 @@ impl Controller {
                 state.phase = TunnelPhase::Connected;
                 state.session = Some(session);
                 state.failures = 0;
-                state.next_health = Some(
-                    Instant::now()
-                        + Duration::from_secs(if policy.health_enabled && !policy.auto_reconnect {
-                            u64::from(policy.health_interval_seconds)
-                        } else {
-                            15
-                        }),
-                );
+                state.next_health = Some(Instant::now() + state.health_period());
             }
             session => {
                 // On simultaneous completion/cancellation, teardown still happens.
@@ -736,24 +739,24 @@ impl Controller {
                 .as_ref()
                 .map(|session| session.subscription_proxy());
             let url = state.policy.health_url.clone();
-            state.next_health = Some(
-                Instant::now()
-                    + Duration::from_secs(
-                        if state.policy.health_enabled && !state.policy.auto_reconnect {
-                            u64::from(state.policy.health_interval_seconds)
-                        } else {
-                            15
-                        },
-                    ),
-            );
+            let timeout_ms = state.policy.health_timeout_ms;
+            let (cancel, mut cancelled) = watch::channel(false);
+            // Disconnect cancels the request before waiting for this operation.
+            state.cancel = Some(cancel);
             drop(state);
-            let problem = if let Some(proxy) = proxy {
-                moth_engine::health_through_proxy(&proxy, &url)
-                    .await
-                    .err()
-                    .map(|e| e.probe_code())
-            } else {
-                Some(ErrorCode::EngineUnavailable)
+            let problem = tokio::select! {
+                biased;
+                _ = cancelled.changed() => return,
+                problem = async {
+                    if let Some(proxy) = proxy {
+                        moth_engine::health_through_proxy_with_timeout(&proxy, &url, timeout_ms)
+                            .await
+                            .err()
+                            .map(|e| e.probe_code())
+                    } else {
+                        Some(ErrorCode::EngineUnavailable)
+                    }
+                } => problem,
             };
             state = self.inner.lock().await;
             if self.generation.load(Ordering::SeqCst) != expected
@@ -761,7 +764,10 @@ impl Controller {
             {
                 return;
             }
-            if state.record_check(problem) {
+            state.cancel = None;
+            let reconnect = state.record_check(problem);
+            state.next_health = Some(Instant::now() + state.health_period());
+            if reconnect {
                 let session = state.session.take();
                 state.phase = TunnelPhase::Disconnecting;
                 drop(state);
@@ -1008,6 +1014,24 @@ mod tests {
 #[cfg(test)]
 mod health_tests {
     use super::*;
+    #[test]
+    fn health_frequency_respects_settings_when_reconnect_is_enabled() {
+        let connection = Connection {
+            policy: moth_core::ConnectionSettings {
+                health_enabled: true,
+                auto_reconnect: true,
+                health_interval_seconds: 900,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(connection.health_period(), Duration::from_secs(900));
+        let retry = Connection {
+            failures: 1,
+            ..connection
+        };
+        assert_eq!(retry.health_period(), Duration::from_secs(15));
+    }
     #[test]
     fn checks_are_observational_unless_recovery_was_enabled() {
         let mut state = Connection::default();

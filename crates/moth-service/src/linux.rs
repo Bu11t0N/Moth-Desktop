@@ -11,7 +11,7 @@ use std::{
 };
 use tokio::{
     net::UnixListener,
-    sync::{watch, Mutex, Semaphore},
+    sync::{watch, Semaphore},
     task::JoinSet,
     time::timeout,
 };
@@ -177,7 +177,7 @@ async fn run(mut shutdown: watch::Receiver<bool>) -> Result<(), IpcError> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o666))
         .map_err(|_| IpcError::Unavailable)?;
     let capacity = Arc::new(Semaphore::new(8));
-    let gate = Arc::new(Mutex::new(()));
+    let gate = Arc::new(Semaphore::new(moth_core::MAX_PARALLEL_PROBES.into()));
     let tunnel = Arc::new(crate::tunnel::Controller::default());
     tunnel.restore_guard().await?;
     let mut tasks = JoinSet::new();

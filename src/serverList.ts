@@ -2,10 +2,12 @@ import {
   call,
   probe,
   type Profile,
+  type ProbeMode,
   type ServerFilter,
   type Snapshot,
 } from "./api";
 import { currentLanguage } from "./preferences";
+import { experiencePreferences, saveExperience, type ServerSort } from "./experience";
 import "./serverList.css";
 
 const t = (ru: string, en: string) => (currentLanguage() === "en" ? en : ru);
@@ -26,13 +28,14 @@ const defaults: ServerFilter = {
 };
 
 type Measurement = {
+  mode: ProbeMode;
   at: number;
   latency?: number;
   code?: string;
 };
 type Batch = {
   snapshot: Snapshot;
-  id: string;
+  ids: Set<string>;
   total: number;
   done: number;
   cancelled: boolean;
@@ -40,10 +43,46 @@ type Batch = {
   saving: boolean;
 };
 const results = new Map<string, Measurement>();
+let probeOptionsKey = "";
+const modeOf = (state: Snapshot) => state.settings?.probeMode ?? "full";
+const reuseMs = (state: Snapshot) => (state.settings?.autoSelectReuseMinutes ?? 30) * 60_000;
+function syncProbeOptions(state: Snapshot) {
+  const mode = modeOf(state);
+  const next = JSON.stringify([mode, mode === "tcp" ? "" :
+    state.settings?.probeUrl ?? state.settings?.healthUrl ?? "https://cp.cloudflare.com/generate_204",
+    state.settings?.probeTimeoutMs ?? 12000]);
+  if (next !== probeOptionsKey) {
+    results.clear();
+    probeOptionsKey = next;
+    if (batch) batch.cancelled = true;
+  }
+}
+function freshWinner(ids: string[], state: Snapshot) {
+  if (!ids.length || modeOf(state) === "tcp") return undefined;
+  const now = Date.now();
+  let best: { id: string; ms: number } | undefined;
+  for (const id of ids) {
+    const sample = results.get(id);
+    if (!sample || sample.mode !== modeOf(state) || now < sample.at || now - sample.at > reuseMs(state)) return undefined;
+    if (sample.latency !== undefined && (!best || sample.latency < best.ms))
+      best = { id, ms: sample.latency };
+  }
+  return best?.id;
+}
+export function recentlyMeasuredServer(state: Snapshot) {
+  if (!state.settings?.autoSelectOnConnect || !state.selected) return undefined;
+  syncProbeOptions(state);
+  const excluded = new Set([...(state.filteredOut ?? []), ...(state.archived ?? [])]);
+  if (excluded.has(state.selected)) return undefined;
+  const group = state.subscriptions?.find(s => s.profiles.includes(state.selected!));
+  const subscribed = new Set((state.subscriptions ?? []).flatMap(s => s.profiles));
+  return freshWinner(state.profiles
+    .filter(p => !excluded.has(p.id) && (group ? group.profiles.includes(p.id) : !subscribed.has(p.id)))
+    .map(p => p.id), state);
+}
 let batch: Batch | undefined;
 let notice = "";
 let query = "";
-let sort = "source";
 let onlyFavorites = false;
 let scope = "";
 let savingFilter = false;
@@ -76,11 +115,12 @@ const localErrors: Record<string, [string, string]> = {
   busy: ["Служба занята", "Service busy"],
   engineUnavailable: ["Ядро недоступно", "Engine unavailable"],
   invalidProfile: ["Параметры отклонены", "Profile rejected"],
+  unsupported: ["Метод недоступен", "Check method unavailable"],
 };
 function describe(result?: Measurement) {
   if (!result) return "";
   if (result.latency !== undefined)
-    return `HTTPS · ${result.latency} ${t("мс", "ms")}`;
+    return `${result.mode === "tcp" ? "TCP" : result.mode === "latency" ? t("HTTPS повторно","HTTPS second request") : "HTTPS"} · ${result.latency} ${t("мс", "ms")}`;
   const code = result.code || "";
   const pair = Object.hasOwn(checkErrors, code)
     ? checkErrors[code]
@@ -91,6 +131,7 @@ function describe(result?: Measurement) {
 }
 
 function list(state: Snapshot) {
+  syncProbeOptions(state);
   const sources = state.subscriptions || [];
   const archived = new Set(state.archived);
   const favorites = new Set(state.favorites);
@@ -129,12 +170,14 @@ function list(state: Snapshot) {
     );
   });
   const latency = (p: Profile) => results.get(p.id)?.latency ?? Infinity;
-  if (sort === "name") measurable.sort((a, b) => a.name.localeCompare(b.name));
+  const sort = experiencePreferences().serverSort;
+  if (sort === "name") measurable.sort((a, b) => a.name.localeCompare(b.name, currentLanguage(), { numeric: true }));
   if (sort === "latency") measurable.sort((a, b) => latency(a) - latency(b));
   const visible = measurable.filter(
     (p) =>
       !state.serverFilter?.hideUnavailable ||
-      batch?.id === p.id ||
+      modeOf(state) === "tcp" ||
+      batch?.ids.has(p.id) ||
       !Object.hasOwn(checkErrors, results.get(p.id)?.code || ""),
   );
   return {
@@ -163,6 +206,7 @@ export function serverListHtml(state: Snapshot, context: Context) {
   } = list(state);
   const filter = state.serverFilter || defaults;
   const locked = context.busy || !!batch || savingFilter;
+  const { serverSort: sort, detailedIcons } = experiencePreferences();
   const activeRules = filter.keywords.filter((k) => k.enabled).length;
   function row(p: Profile) {
     const id = esc(p.id);
@@ -178,11 +222,13 @@ export function serverListHtml(state: Snapshot, context: Context) {
         <h3 dir="auto">${esc(p.name)}</h3>
         <p><bdi>${esc(p.host)}:${p.port}</bdi> · <bdi translate="no">${esc(groups.get(owner(p))!)}</bdi></p>
         <div class="tags"><span data-protocol="${esc(p.protocol)}">${esc(p.protocol)}</span><span>${esc(p.transport)}</span><span data-security="${esc(p.security)}">${esc(security)}</span></div>
-        <span class="probe-result" role="status" title="${esc(timestamp)}">${esc(describe(result))}</span>
+        ${result && result.latency === undefined && detailedIcons
+          ? `<details class="probe-result"><summary aria-label="${t("Показать причину ошибки проверки", "Show probe failure reason")}" title="${esc(timestamp)}">ⓘ</summary><span translate="no">${esc(describe(result))}</span></details>`
+          : `<span class="probe-result" role="status" title="${esc(timestamp)}">${result && result.latency === undefined ? "—" : esc(describe(result))}</span>`}
       </div>
       <div class="server-row-actions">
         <button class="button subtle" data-favorite="${id}" aria-pressed="${favorites.has(p.id)}" aria-label="${favorites.has(p.id) ? "Убрать из избранного" : "В избранное"}">${favorites.has(p.id) ? "★" : "☆"}</button>
-        <button class="button subtle" data-probe="${id}" ${disabled(locked)}>${batch?.id === p.id ? t("Проверяем…", "Checking…") : t("Проверить сервер", "Check server")}</button>
+        <button class="button subtle" data-probe="${id}" ${disabled(locked)}>${batch?.ids.has(p.id) ? t("Проверяем…", "Checking…") : t("Проверить сервер", "Check server")}</button>
         <button class="button subtle" data-select="${id}" ${disabled(context.busy || context.active || !!batch?.saving)}>${p.id === state.selected ? "Выбран" : "Выбрать"}</button>
         <button class="button subtle" data-server-actions="${id}" aria-label="${t("Действия с сервером", "Server actions")}" aria-haspopup="dialog">•••</button>
       </div>
@@ -234,7 +280,7 @@ export function serverListHtml(state: Snapshot, context: Context) {
             : ""
         }
         <button class="button subtle" data-probe-all ${disabled(locked || !measurable.length)}>Проверить видимые</button>
-        <button class="button subtle" data-probe-auto ${disabled(locked || context.active || !measurable.some((p) => !archived.has(p.id)))}>${t("Проверить и выбрать быстрый", "Check and pick fastest")}</button>
+        <button class="button subtle" data-probe-auto ${disabled(locked || context.active || modeOf(state) === "tcp" || !measurable.some((p) => !archived.has(p.id)))}>${t("Проверить и выбрать быстрый", "Check and pick fastest")}</button>
       </div>
     </div>
     ${hiddenCount ? `<p class="muted">${t("Повторная проверка также охватит скрытые из-за ошибок серверы", "Checks also retry servers hidden after failures")} · ${hiddenCount}</p>` : ""}
@@ -246,7 +292,7 @@ export function serverListHtml(state: Snapshot, context: Context) {
 
 export function clearMeasurement(id: string) {
   results.delete(id);
-  if (batch?.id === id) batch.cancelled = true;
+  if (batch?.ids.has(id)) batch.cancelled = true;
 }
 
 function editFilter(
@@ -344,20 +390,21 @@ function editFilter(
 
 type Render = () => void;
 type Update = (next: Snapshot) => void;
-async function check(id: string): Promise<Measurement> {
+async function check(id: string, mode: ProbeMode): Promise<Measurement> {
   try {
     const r = await probe(id);
     if (
       r.profileId === id &&
+      (r.mode ?? "full") === mode &&
       Number.isSafeInteger(r.latencyMs) &&
       r.latencyMs >= 0
     )
-      return { at: Date.now(), latency: r.latencyMs };
+      return { at: Date.now(), mode, latency: r.latencyMs };
   } catch (e) {
     if (e && typeof e === "object" && "code" in e && typeof e.code === "string")
-      return { at: Date.now(), code: e.code };
+      return { at: Date.now(), mode, code: e.code };
   }
-  return { at: Date.now(), code: "error" };
+  return { at: Date.now(), mode, code: "error" };
 }
 
 function repaint(root: HTMLElement, render: Render) {
@@ -417,8 +464,13 @@ export function bindServerList(
     changed();
   };
   select.onchange = () => {
-    sort = select.value;
-    changed();
+    try {
+      saveExperience({ serverSort: select.value as ServerSort });
+      changed();
+    } catch {
+      select.value = experiencePreferences().serverSort;
+      failure(t("Не удалось сохранить сортировку", "Could not save server order"));
+    }
   };
   group.onchange = () => {
     scope = group.value;
@@ -468,13 +520,16 @@ export function bindServerList(
       cancel.textContent = t("Отменяем…", "Cancelling…");
     };
   async function run(ids: string[], auto = false) {
-    if (batch || savingFilter || !ids.length || (auto && !canSelect())) return;
+    if (batch || savingFilter || !ids.length || (auto && (!canSelect() || modeOf(state) === "tcp"))) return;
+    syncProbeOptions(state);
+    const mode = modeOf(state);
+    const cached = auto ? freshWinner(ids, state) : undefined;
     notice = "";
     const job: Batch = {
       snapshot: state,
       total: ids.length,
       done: 0,
-      id: ids[0],
+      ids: new Set(),
       cancelled: false,
       auto,
       saving: false,
@@ -483,12 +538,13 @@ export function bindServerList(
     repaint(root, render);
     const answered: { id: string; ms: number; at: number }[] = [];
     const measure = async (id: string) => {
-      job.id = id;
+      job.ids.add(id);
       const btn = root.querySelector<HTMLButtonElement>(
         `[data-probe="${CSS.escape(id)}"]`,
       );
       if (btn) btn.textContent = t("Проверяем…", "Checking…");
-      const result = await check(id);
+      const result = await check(id, mode);
+      job.ids.delete(id);
       // The service finishes its bounded in-flight request. Do not overwrite
       // the previous measurement when cancellation arrived in the meantime.
       if (job.cancelled) return;
@@ -510,16 +566,21 @@ export function bindServerList(
     };
     let next: Snapshot | undefined;
     try {
-      for (const id of ids) {
-        if (job.cancelled) break;
-        await measure(id);
+      if (!cached) {
+        let cursor = 0;
+        const workers = Math.max(1, Math.min(4, state.settings?.probeParallel ?? 1, ids.length));
+        await Promise.all(Array.from({ length: workers }, async () => {
+          while (!job.cancelled && cursor < ids.length) {
+            await measure(ids[cursor++]);
+          }
+        }));
       }
       if (auto && !job.cancelled) {
-        const best = answered.sort((a, b) => a.ms - b.ms)[0];
+        const best = answered.sort((a, b) => a.ms - b.ms || ids.indexOf(a.id) - ids.indexOf(b.id))[0];
         // Reconfirm a stale winner of a long batch. Never pick an old
         // successful measurement after a failed or cancelled check.
-        let winner = best?.id;
-        if (best && Date.now() - best.at > 60_000) {
+        let winner = cached ?? best?.id;
+        if (best && Date.now() - best.at > reuseMs(state)) {
           job.total++;
           if ((await measure(best.id))?.latency === undefined) winner = "";
         }

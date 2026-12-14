@@ -33,6 +33,14 @@ pub async fn health_through_proxy(
     proxy: &moth_ipc::DownloadProxy,
     url: &str,
 ) -> Result<(), EngineError> {
+    health_through_proxy_with_timeout(proxy, url, moth_core::DEFAULT_HEALTH_TIMEOUT_MS).await
+}
+
+pub async fn health_through_proxy_with_timeout(
+    proxy: &moth_ipc::DownloadProxy,
+    url: &str,
+    timeout_ms: u32,
+) -> Result<(), EngineError> {
     let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{}", proxy.port))
         .map_err(|_| EngineError::Probe)?
         .basic_auth(&proxy.username, &proxy.password);
@@ -40,12 +48,38 @@ pub async fn health_through_proxy(
         .no_proxy()
         .proxy(proxy)
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_millis(u64::from(timeout_ms)))
         .build()
         .map_err(|_| EngineError::Probe)?;
     let response = client.get(url).send().await.map_err(checks::failure)?;
     if !checks::healthy(&response) {
         return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn normalize_windows_process_rules(rules: &mut [serde_json::Value]) -> Result<(), EngineError> {
+    for rule in rules {
+        if let Some(paths) = rule.as_object_mut().and_then(|r| r.remove("process_path")) {
+            let patterns = paths
+                .as_array()
+                .ok_or(EngineError::InvalidConfig)?
+                .iter()
+                .map(|p| {
+                    p.as_str()
+                        .map(windows_process_pattern)
+                        .ok_or(EngineError::InvalidConfig)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            rule["process_path_regex"] = serde_json::json!(patterns);
+        }
+        if let Some(nested) = rule
+            .get_mut("rules")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            normalize_windows_process_rules(nested)?;
+        }
     }
     Ok(())
 }
@@ -84,21 +118,7 @@ fn protect_verifier(
         // sing-box 1.12 uses exact case-sensitive process_path map keys even
         // on Windows. Match literal Win32 paths with Windows casing/separator
         // semantics; never use an unescaped user-provided regex.
-        for rule in config["route"]["rules"].as_array_mut().unwrap() {
-            if let Some(paths) = rule.as_object_mut().and_then(|r| r.remove("process_path")) {
-                let patterns = paths
-                    .as_array()
-                    .ok_or(EngineError::InvalidConfig)?
-                    .iter()
-                    .map(|p| {
-                        p.as_str()
-                            .map(windows_process_pattern)
-                            .ok_or(EngineError::InvalidConfig)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                rule["process_path_regex"] = serde_json::json!(patterns);
-            }
-        }
+        normalize_windows_process_rules(config["route"]["rules"].as_array_mut().unwrap())?;
     }
     Ok(())
 }
@@ -451,10 +471,83 @@ impl EngineSet {
         profile: &Profile,
         url: &str,
     ) -> Result<ProbeResult, EngineError> {
-        moth_core::validate_health_url(url).map_err(|_| EngineError::InvalidConfig)?;
-        self.probe_url(profile, url).await
+        self.probe_with_options(
+            profile,
+            url,
+            moth_core::ProbeMode::Full,
+            moth_core::DEFAULT_PROBE_TIMEOUT_MS,
+        )
+        .await
     }
+
+    pub async fn probe_with_options(
+        &self,
+        profile: &Profile,
+        url: &str,
+        mode: moth_core::ProbeMode,
+        timeout_ms: u32,
+    ) -> Result<ProbeResult, EngineError> {
+        moth_core::validate_health_url(url).map_err(|_| EngineError::InvalidConfig)?;
+        moth_core::validate_probe_timeout(timeout_ms).map_err(|_| EngineError::InvalidConfig)?;
+        if mode == moth_core::ProbeMode::Tcp {
+            // TCP is handled by the ordinary desktop process, never by the service.
+            return Err(EngineError::Check(moth_ipc::ErrorCode::Unsupported));
+        }
+        self.probe_url_with_options(profile, url, mode, timeout_ms)
+            .await
+    }
+
+    /// Check only a saved TCP profile's own port. No request goes through VPN.
+    pub async fn probe_tcp(
+        &self,
+        profile: &Profile,
+        timeout_ms: u32,
+    ) -> Result<ProbeResult, EngineError> {
+        use moth_core::Protocol;
+        moth_core::validate_probe_timeout(timeout_ms).map_err(|_| EngineError::InvalidConfig)?;
+        if matches!(
+            profile.protocol,
+            Protocol::WireGuard | Protocol::AmneziaWg | Protocol::Hysteria2 | Protocol::Tuic
+        ) {
+            return Err(EngineError::Check(moth_ipc::ErrorCode::Unsupported));
+        }
+        #[cfg(any(windows, target_os = "linux"))]
+        if guard::load()?.is_some() {
+            return Err(EngineError::Check(moth_ipc::ErrorCode::Unsupported));
+        }
+        let start = Instant::now();
+        timeout(
+            Duration::from_millis(u64::from(timeout_ms)),
+            tokio::net::TcpStream::connect((profile.host.as_str(), profile.port)),
+        )
+        .await
+        .map_err(|_| EngineError::Check(moth_ipc::ErrorCode::ProbeTimeout))?
+        .map_err(|_| EngineError::Check(moth_ipc::ErrorCode::ProbeTransport))?;
+        Ok(ProbeResult {
+            profile_id: profile.id,
+            latency_ms: start.elapsed().as_millis() as u64,
+            mode: moth_core::ProbeMode::Tcp,
+        })
+    }
+
+    #[cfg(test)]
     async fn probe_url(&self, profile: &Profile, url: &str) -> Result<ProbeResult, EngineError> {
+        self.probe_url_with_options(
+            profile,
+            url,
+            moth_core::ProbeMode::Full,
+            moth_core::DEFAULT_PROBE_TIMEOUT_MS,
+        )
+        .await
+    }
+
+    async fn probe_url_with_options(
+        &self,
+        profile: &Profile,
+        url: &str,
+        mode: moth_core::ProbeMode,
+        timeout_ms: u32,
+    ) -> Result<ProbeResult, EngineError> {
         let (engine, mut config) = upstream::config(profile, None)?;
         let listener =
             std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| EngineError::Process)?;
@@ -511,14 +604,15 @@ impl EngineSet {
                 .no_proxy()
                 .proxy(proxy)
                 .redirect(reqwest::redirect::Policy::none())
-                .timeout(Duration::from_secs(12))
+                .timeout(Duration::from_millis(u64::from(timeout_ms)))
                 .build()
                 .map_err(|_| EngineError::Probe)?;
-            let request_started = Instant::now();
-            let response = client.get(url).send().await.map_err(checks::failure)?;
-            if !checks::healthy(&response) {
-                return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
-            }
+            let latency_ms = timeout(
+                Duration::from_millis(u64::from(timeout_ms)),
+                checks::measure_https(&client, url, mode),
+            )
+            .await
+            .map_err(|_| EngineError::Check(moth_ipc::ErrorCode::ProbeTimeout))??;
             if process
                 .child
                 .try_wait()
@@ -529,7 +623,8 @@ impl EngineSet {
             }
             Ok(ProbeResult {
                 profile_id: profile.id,
-                latency_ms: request_started.elapsed().as_millis() as u64,
+                latency_ms,
+                mode,
             })
         }
         .await;
@@ -542,6 +637,7 @@ impl EngineSet {
 pub struct ProbeResult {
     pub profile_id: Uuid,
     pub latency_ms: u64,
+    pub mode: moth_core::ProbeMode,
 }
 
 struct EngineProcess {

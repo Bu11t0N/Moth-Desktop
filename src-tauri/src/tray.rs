@@ -3,7 +3,10 @@ use moth_ipc::Reply;
 use moth_ipc::{Command, IpcError, TunnelPhase, TunnelState};
 use std::{
     future::Future,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Duration,
 };
 use tauri::{
@@ -22,21 +25,119 @@ pub struct DesktopLifecycle {
     #[cfg(target_os = "linux")]
     pub(super) tray_available: AtomicBool,
     status: MenuItem<tauri::Wry>,
+    preferences: Mutex<Option<TrayPreferences>>,
     open: MenuItem<tauri::Wry>,
     disconnect: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
 }
 fn localized(app: &AppHandle, ru: &'static str, en: &'static str) -> &'static str {
-    if app
-        .state::<super::AppState>()
-        .library
-        .lock()
-        .map(|l| l.settings.language == "en")
-        .unwrap_or(false)
-    {
+    let saved = app
+        .try_state::<DesktopLifecycle>()
+        .and_then(|state| state.preferences.lock().ok().and_then(|value| *value));
+    let english = saved.map(|value| value.english).unwrap_or_else(|| {
+        app.state::<super::AppState>()
+            .library
+            .lock()
+            .map(|l| l.settings.language == "en")
+            .unwrap_or(false)
+    });
+    if english {
         en
     } else {
         ru
+    }
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrayPreferences {
+    english: bool,
+    speed: bool,
+    total: bool,
+    uptime: bool,
+}
+impl Default for TrayPreferences {
+    fn default() -> Self {
+        Self {
+            english: false,
+            speed: true,
+            total: true,
+            uptime: false,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn set_tray_preferences(
+    input: TrayPreferences,
+    state: tauri::State<DesktopLifecycle>,
+) -> Result<(), &'static str> {
+    *state
+        .preferences
+        .lock()
+        .map_err(|_| "trayPreferencesUnavailable")? = Some(input);
+    Ok(())
+}
+
+fn bytes(mut value: f64) -> String {
+    let labels = ["B", "KiB", "MiB", "GiB", "TiB"];
+    for (i, label) in labels.iter().enumerate() {
+        if value < 1024.0 || i == labels.len() - 1 {
+            return if i == 0 {
+                format!("{value:.0} {label}")
+            } else {
+                format!("{value:.1} {label}")
+            };
+        }
+        value /= 1024.0;
+    }
+    unreachable!()
+}
+
+fn tray_metrics(prefs: TrayPreferences, snapshot: &moth_ipc::TrafficSnapshot) -> String {
+    let mut parts = Vec::new();
+    if prefs.speed {
+        if let (Some(d), Some(u)) = (snapshot.download_per_second, snapshot.upload_per_second) {
+            parts.push(format!("↓ {}/s ↑ {}/s", bytes(d as f64), bytes(u as f64)));
+        }
+    }
+    if prefs.total {
+        parts.push(format!(
+            "↓ {} ↑ {}",
+            bytes(snapshot.downloaded_bytes as f64),
+            bytes(snapshot.uploaded_bytes as f64)
+        ));
+    }
+    if prefs.uptime {
+        let n = snapshot.elapsed_seconds;
+        parts.push(format!("{}:{:02}:{:02}", n / 3600, n % 3600 / 60, n % 60));
+    }
+    parts.join(" · ")
+}
+
+async fn read_tray_metrics(prefs: TrayPreferences) -> Option<String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        if !(prefs.speed || prefs.total || prefs.uptime) {
+            return None;
+        }
+        let reply = tokio::time::timeout(
+            Duration::from_millis(700),
+            moth_ipc::ServiceClient::production().call(Command::Traffic {}),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        let Reply::Traffic(snapshot) = reply.result else {
+            return None;
+        };
+        let metrics = tray_metrics(prefs, &snapshot);
+        (!metrics.is_empty()).then_some(metrics)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = prefs;
+        None
     }
 }
 
@@ -156,7 +257,27 @@ async fn refresh(app: &AppHandle) {
         .is_ok_and(|s| s.mode == moth_core::ConnectionMode::Proxy);
     let state = connection.map(|s| s.tunnel_state());
     crate::diagnostics::observe(app, state.as_ref().ok());
+    if state.is_ok() {
+        crate::diagnostics::record(app, crate::diagnostics::Code::ServiceSample);
+    }
     let lifecycle = app.state::<DesktopLifecycle>();
+    if lifecycle.busy.load(Ordering::Acquire) {
+        return;
+    }
+    let prefs = lifecycle
+        .preferences
+        .lock()
+        .ok()
+        .and_then(|x| *x)
+        .unwrap_or_default();
+    let metrics = if lifecycle.tray.is_some()
+        && state.as_ref().is_ok_and(|s| {
+            s.owned_by_caller && s.phase == TunnelPhase::Connected && s.error.is_none()
+        }) {
+        read_tray_metrics(prefs).await
+    } else {
+        None
+    };
     if lifecycle.busy.load(Ordering::Acquire) {
         return;
     }
@@ -205,7 +326,8 @@ async fn refresh(app: &AppHandle) {
         _ => "VPN service unavailable",
     };
     let text = localized(app, text, english);
-    let _ = lifecycle.status.set_text(text);
+    let menu_status = metrics.map_or_else(|| text.to_owned(), |m| format!("{text} · {m}"));
+    let _ = lifecycle.status.set_text(&menu_status);
     let _ = lifecycle
         .open
         .set_text(localized(app, "Открыть Мотылёк", "Open Moth"));
@@ -234,7 +356,8 @@ async fn refresh(app: &AppHandle) {
         localized(app, "Выход", "Exit")
     });
     if let Some(tray) = &lifecycle.tray {
-        let _ = tray.set_tooltip(Some(format!("Moth — {text}")));
+        let tooltip: String = format!("Moth — {menu_status}").chars().take(126).collect();
+        let _ = tray.set_tooltip(Some(tooltip));
     }
     let _ = lifecycle.disconnect.set_enabled(can_disconnect);
     let _ = lifecycle.quit.set_enabled(true);
@@ -298,6 +421,7 @@ pub fn setup(app: &tauri::App) -> tauri::Result<()> {
         #[cfg(target_os = "linux")]
         tray_available: AtomicBool::new(false),
         status,
+        preferences: Mutex::new(None),
         open,
         disconnect,
         quit,
@@ -396,6 +520,36 @@ pub fn run_event(app: &AppHandle, event: tauri::RunEvent) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_metrics_only_show_requested_real_counters() {
+        let sample = moth_ipc::TrafficSnapshot {
+            session: "internal-session".into(),
+            elapsed_seconds: 3661,
+            uploaded_bytes: 4096,
+            downloaded_bytes: 8,
+            upload_per_second: Some(0),
+            download_per_second: None,
+            connections_total: 0,
+            connections: vec![],
+        };
+        assert_eq!(
+            tray_metrics(TrayPreferences::default(), &sample),
+            "↓ 8 B ↑ 4.0 KiB"
+        );
+        let p = TrayPreferences {
+            total: false,
+            uptime: true,
+            ..Default::default()
+        };
+        assert_eq!(tray_metrics(p, &sample), "1:01:01");
+        let p = TrayPreferences { uptime: false, ..p };
+        assert_eq!(tray_metrics(p, &sample), "");
+        let mut sample = sample;
+        sample.download_per_second = Some(1024);
+        assert_eq!(tray_metrics(p, &sample), "↓ 1.0 KiB/s ↑ 0 B/s");
+    }
+
     #[tokio::test]
     async fn exit_disconnects_owner_and_requires_confirmation() {
         let mut calls = 0;

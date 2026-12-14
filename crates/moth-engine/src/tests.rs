@@ -110,6 +110,22 @@ async fn pinned_engines_accept_supported_profile_matrix_and_tun_plan() {
         assert_eq!(config["dns"]["servers"][0]["detour"], "proxy");
         engines().validate(Engine::SingBox, &config).await.unwrap();
     }
+    let split_only = moth_core::ConnectionSettings {
+        dns: "tls://dns.example.org:853".into(),
+        split_mode: moth_core::SplitMode::Only,
+        ..policy.clone()
+    };
+    let mut typed = moth_core::sing_box_tun_policy(&bridge, &split_only).unwrap();
+    protect_verifier(&mut typed, &split_only).unwrap();
+    if cfg!(windows) {
+        assert!(typed["route"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["type"] == "logical"
+                && rule["rules"][1]["process_path_regex"].is_array()));
+    }
+    engines().validate(Engine::SingBox, &typed).await.unwrap();
     // A regression in config generation must not be hidden by a zero exit assumption.
     assert!(matches!(
         engines()
@@ -131,9 +147,15 @@ async fn pinned_engines_accept_supported_profile_matrix_and_tun_plan() {
     ));
 }
 
-#[tokio::test]
-#[ignore = "requires pinned engines: npm run engines:fetch"]
-async fn real_vless_roundtrip_and_wrong_credential_failure() {
+struct LoopbackVless {
+    endpoint_port: u16,
+    server: EngineProcess,
+    endpoint_task: tokio::task::JoinHandle<()>,
+    requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    profile: moth_core::Profile,
+}
+
+async fn loopback_vless() -> LoopbackVless {
     // Only loopback sockets. No routes, DNS/firewall settings or Internet access.
     let endpoint = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint_port = endpoint.local_addr().unwrap().port();
@@ -147,6 +169,9 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
                 let mut buf = [0; 1024];
                 let _ = socket.read(&mut buf).await;
                 received.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if buf.starts_with(b"GET /slow ") {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
                 let status = if buf.starts_with(b"GET /custom ") {
                     "200 OK"
                 } else {
@@ -168,7 +193,7 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
     drop(reservation);
     let id = Uuid::new_v4();
     let server = serde_json::json!({"log":{"loglevel":"none"},"inbounds":[{"listen":"127.0.0.1","port":port,"protocol":"vless","settings":{"decryption":"none","clients":[{"id":id.to_string()}]}}],"outbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"allow"}]}}]});
-    let mut server = engines()
+    let server = engines()
         .spawn_config(Engine::Xray, &server, false)
         .await
         .unwrap();
@@ -191,11 +216,78 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
         .is_none());
     let profile = moth_core::import_links(&imported).unwrap().remove(0);
     assert!(profile.same_server(&link));
+    LoopbackVless {
+        endpoint_port,
+        server,
+        endpoint_task,
+        requests,
+        profile,
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires pinned engines; loopback only, no OS network changes"]
+async fn probe_modes_are_measured_separately_on_loopback() {
+    let LoopbackVless {
+        endpoint_port,
+        mut server,
+        endpoint_task,
+        requests,
+        profile,
+    } = loopback_vless().await;
     let url = format!("http://127.0.0.1:{endpoint_port}/generate_204");
     let response = engines().probe_url(&profile, &url).await.unwrap();
     assert_eq!(response.profile_id, profile.id);
     let custom = format!("http://127.0.0.1:{endpoint_port}/custom");
     assert!(engines().probe_url(&profile, &custom).await.is_ok());
+    let before = requests.load(std::sync::atomic::Ordering::SeqCst);
+    let warm = engines()
+        .probe_url_with_options(&profile, &custom, moth_core::ProbeMode::Latency, 12_000)
+        .await
+        .unwrap();
+    assert!(warm.mode == moth_core::ProbeMode::Latency);
+    assert_eq!(
+        requests.load(std::sync::atomic::Ordering::SeqCst),
+        before + 2
+    );
+    let tcp = engines().probe_tcp(&profile, 1_000).await.unwrap();
+    assert!(tcp.mode == moth_core::ProbeMode::Tcp);
+    assert_eq!(
+        requests.load(std::sync::atomic::Ordering::SeqCst),
+        before + 2
+    );
+    let slow = format!("http://127.0.0.1:{endpoint_port}/slow");
+    let late = engines()
+        .probe_url_with_options(&profile, &slow, moth_core::ProbeMode::Full, 500)
+        .await;
+    assert!(matches!(
+        late,
+        Err(EngineError::Check(moth_ipc::ErrorCode::ProbeTimeout))
+    ));
+    server.stop().await.unwrap();
+    endpoint_task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires pinned engines: npm run engines:fetch"]
+async fn real_vless_roundtrip_and_wrong_credential_failure() {
+    let LoopbackVless {
+        endpoint_port,
+        mut server,
+        endpoint_task,
+        requests,
+        profile,
+    } = loopback_vless().await;
+    let port = profile.port;
+    let url = format!("http://127.0.0.1:{endpoint_port}/generate_204");
+    assert_eq!(
+        engines()
+            .probe_url(&profile, &url)
+            .await
+            .unwrap()
+            .profile_id,
+        profile.id
+    );
     // Exercise the production mixed-listener path with only loopback fixtures.
     // No global maintenance lease, TUN or OS proxy setting is created here.
     let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

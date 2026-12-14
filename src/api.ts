@@ -43,7 +43,8 @@ export type Snapshot = {
   };
 };
 export type RoutingRule={id:string;name:string;enabled:boolean;kind:"domain"|"suffix"|"keyword"|"cidr";value:string;target:"proxy"|"direct"|"block"};
-export type ConnectionSettings={tunStack?:"gvisor"|"mixed"|"system";mtu:number;ipv6:boolean;dns:string;bootstrapDns:string;rules:RoutingRule[];splitMode:"bypass"|"only";splitApps:string[];healthEnabled:boolean;healthIntervalSeconds:number;healthUrl:string;autoReconnect:boolean;failover:boolean;autoConnect:boolean;theme:"system"|"light"|"dark"|"amoled";language:"ru"|"en"};
+export type ProbeMode = "full" | "latency" | "tcp";
+export type ConnectionSettings={healthTimeoutMs?:number;probeUrl?:string|null;probeMode?:ProbeMode;probeTimeoutMs?:number;probeParallel?:number;autoSelectReuseMinutes?:number;autoSelectOnConnect?:boolean;tunStack?:"gvisor"|"mixed"|"system";mtu:number;ipv6:boolean;dns:string;bootstrapDns:string;rules:RoutingRule[];splitMode:"bypass"|"only";splitApps:string[];healthEnabled:boolean;healthIntervalSeconds:number;healthUrl:string;autoReconnect:boolean;failover:boolean;autoConnect:boolean;theme:"system"|"light"|"dark"|"amoled";language:"ru"|"en"};
 export type SubscriptionDevice = { os: string; osVersion: string; model: string };
 export type ProviderPreferences = {
   hasCustomHwid: boolean; hwidEnabled: boolean; deviceEnabled: boolean;
@@ -87,7 +88,7 @@ export async function call(
   }
   return invoke<Snapshot>(command, args);
 }
-export type ProbeResult = { profileId: string; latencyMs: number };
+export type ProbeResult = { profileId: string; latencyMs: number; mode?: ProbeMode };
 export async function probe(id: string): Promise<ProbeResult> {
   if (!native)
     throw new Error("Проверка сервера доступна в настольном приложении.");

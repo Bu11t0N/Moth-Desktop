@@ -1,5 +1,9 @@
 # Status
 
+## 0.4.2
+
+See the [changelog](../CHANGELOG.md) and [Android settings coverage](desktop-settings-042.md). Desktop does not yet support every Android setting or provider. Release assets require the Windows and Linux acceptance jobs and the signed release workflow below.
+
 ## 0.4.0
 
 See the [changelog](../CHANGELOG.md), [profile compatibility table](PARITY-040.ru.md)

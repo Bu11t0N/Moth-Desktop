@@ -13,7 +13,7 @@ pub struct RoutingRule {
     pub value: String,
     pub target: RuleTarget,
 }
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub enum RuleKind {
     Domain,
@@ -51,6 +51,21 @@ pub struct ConnectionSettings {
     pub health_enabled: bool,
     pub health_interval_seconds: u32,
     pub health_url: String,
+    #[serde(skip_serializing_if = "is_u32::<8000>")]
+    pub health_timeout_ms: u32,
+    /// Absent in older libraries: continue using the configured health URL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe_url: Option<String>,
+    #[serde(skip_serializing_if = "ProbeMode::is_default")]
+    pub probe_mode: ProbeMode,
+    #[serde(skip_serializing_if = "is_u32::<12000>")]
+    pub probe_timeout_ms: u32,
+    #[serde(skip_serializing_if = "is_u8::<1>")]
+    pub probe_parallel: u8,
+    #[serde(skip_serializing_if = "is_u8::<30>")]
+    pub auto_select_reuse_minutes: u8,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_select_on_connect: bool,
     pub auto_reconnect: bool,
     pub failover: bool,
     pub auto_connect: bool,
@@ -58,6 +73,38 @@ pub struct ConnectionSettings {
     pub language: String,
 }
 pub const DEFAULT_HEALTH_URL: &str = "https://cp.cloudflare.com/generate_204";
+pub const DEFAULT_PROBE_TIMEOUT_MS: u32 = 12_000;
+pub const DEFAULT_HEALTH_TIMEOUT_MS: u32 = 8000;
+/// Leave capacity in the authenticated service for connection control and health.
+pub const MAX_PARALLEL_PROBES: u8 = 4;
+pub const MAX_PROBE_TIMEOUT_MS: u32 = 30_000;
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ProbeMode {
+    #[default]
+    Full,
+    Latency,
+    Tcp,
+}
+impl ProbeMode {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+fn is_u32<const N: u32>(value: &u32) -> bool {
+    *value == N
+}
+fn is_u8<const N: u8>(value: &u8) -> bool {
+    *value == N
+}
+
+pub fn validate_probe_timeout(timeout_ms: u32) -> Result<(), &'static str> {
+    if !(500..=MAX_PROBE_TIMEOUT_MS).contains(&timeout_ms) {
+        return Err("Тайм-аут замера должен быть от 500 до 30000 мс");
+    }
+    Ok(())
+}
 
 pub fn validate_health_url(url: &str) -> Result<(), &'static str> {
     if url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
@@ -90,6 +137,13 @@ impl Default for ConnectionSettings {
             health_enabled: false,
             health_interval_seconds: 300,
             health_url: DEFAULT_HEALTH_URL.into(),
+            health_timeout_ms: DEFAULT_HEALTH_TIMEOUT_MS,
+            probe_url: None,
+            probe_mode: ProbeMode::default(),
+            probe_timeout_ms: DEFAULT_PROBE_TIMEOUT_MS,
+            probe_parallel: 1,
+            auto_select_reuse_minutes: 30,
+            auto_select_on_connect: false,
             auto_reconnect: false,
             failover: false,
             auto_connect: false,
@@ -116,28 +170,47 @@ pub fn dns_server(address: &str) -> Result<serde_json::Value, &'static str> {
     if let Ok(ip) = address.parse::<IpAddr>() {
         return Ok(json!({"type":"udp","server":ip.to_string(),"server_port":53}));
     }
-    let u = url::Url::parse(address).map_err(|_| "DNS: нужен IP или HTTPS URL")?;
-    if u.scheme() != "https"
-        || u.host_str().is_none()
+    const INVALID: &str = "DNS: нужен IP, HTTPS или tls:// без авторизации, query и фрагмента";
+    if address.len() > 2048 || address.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(INVALID);
+    }
+    let u = url::Url::parse(address).map_err(|_| INVALID)?;
+    if !matches!(u.scheme(), "https" | "tls")
         || !u.username().is_empty()
         || u.password().is_some()
         || u.fragment().is_some()
         || u.query().is_some()
+        || u.port() == Some(0)
     {
-        return Err("DNS: нужен IP или HTTPS URL без авторизации и query");
+        return Err(INVALID);
     }
-    let host = u
-        .host_str()
-        .unwrap()
-        .trim_start_matches('[')
-        .trim_end_matches(']');
-    let mut result = json!({"type":"https","server":host,"server_port":u.port_or_known_default().unwrap_or(443),"path":if u.path().is_empty(){"/dns-query"}else{u.path()}});
-    if host.parse::<IpAddr>().is_err() {
+    let raw = u.host_str().ok_or(INVALID)?;
+    // Non-special tls: URLs keep an opaque host; validate and canonicalize it.
+    if raw.contains('%') {
+        return Err(INVALID);
+    }
+    let host = url::Host::parse(raw).map_err(|_| INVALID)?;
+    let server = host.to_string().trim_matches(['[', ']']).to_owned();
+    let mut result = if u.scheme() == "tls" {
+        if !matches!(u.path(), "" | "/") {
+            return Err("DNS over TLS не принимает путь");
+        }
+        json!({"type":"tls","server":server,"server_port":u.port().unwrap_or(853),
+            "tls":{"enabled":true,"server_name":server}})
+    } else {
+        json!({"type":"https","server":server,"server_port":u.port().unwrap_or(443),
+            "path":if u.path().is_empty(){"/dns-query"}else{u.path()}})
+    };
+    if matches!(host, url::Host::Domain(_)) {
         result["domain_resolver"] = json!("bootstrap");
     }
     Ok(result)
 }
 impl ConnectionSettings {
+    pub fn probe_endpoint(&self) -> &str {
+        self.probe_url.as_deref().unwrap_or(&self.health_url)
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.failover && !self.auto_reconnect {
             return Err("Для автопереключения включите восстановление подключения");
@@ -161,6 +234,16 @@ impl ConnectionSettings {
             return Err("Bootstrap DNS должен использовать числовой IP");
         }
         validate_health_url(&self.health_url)?;
+        validate_health_url(self.probe_endpoint())?;
+        validate_probe_timeout(self.probe_timeout_ms)?;
+        if !(1000..=60_000).contains(&self.health_timeout_ms) {
+            return Err("Тайм-аут туннеля должен быть от 1000 до 60000 мс");
+        }
+        if !(1..=MAX_PARALLEL_PROBES).contains(&self.probe_parallel)
+            || ![5, 15, 30, 60].contains(&self.auto_select_reuse_minutes)
+        {
+            return Err("Недопустимый лимит или срок годности замеров");
+        }
         if ![60, 120, 300, 600, 900].contains(&self.health_interval_seconds) {
             return Err("Недопустимый интервал проверки");
         }
@@ -212,6 +295,7 @@ impl ConnectionSettings {
                 || path.chars().any(char::is_control)
                 || !(path.starts_with('/')
                     || (path.len() > 3
+                        && path.as_bytes()[0].is_ascii_alphabetic()
                         && path.as_bytes()[1] == b':'
                         && matches!(path.as_bytes()[2], b'\\' | b'/')))
             {

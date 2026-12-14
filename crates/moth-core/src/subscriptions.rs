@@ -36,6 +36,17 @@ pub struct Quota {
     pub expires: Option<u64>,
 }
 impl Quota {
+    pub fn reaches(&self, threshold: u8) -> bool {
+        threshold != 0
+            && self
+                .used_bytes
+                .zip(self.total_bytes)
+                .is_some_and(|(used, total)| {
+                    total != 0
+                        && u128::from(used) * 100 >= u128::from(total) * u128::from(threshold)
+                })
+    }
+
     pub fn parse(header: &str) -> Self {
         let fields: BTreeMap<_, _> = header
             .split(';')
@@ -101,6 +112,25 @@ pub fn default_agent() -> String {
     format!("Moth/{}", env!("CARGO_PKG_VERSION"))
 }
 
+fn effective_agent(value: &str) -> String {
+    // The marker follows upgrades. Explicitly stored versioned agents stay literal.
+    if value == "Moth" {
+        default_agent()
+    } else {
+        value.to_owned()
+    }
+}
+
+pub const SUBSCRIPTION_REFRESH_HOURS: [u32; 7] = [0, 1, 2, 3, 6, 12, 24];
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SubscriptionRefreshSetting {
+    pub id: Uuid,
+    pub refresh_hours: u32,
+    pub vpn_only: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionInput {
@@ -138,6 +168,16 @@ pub struct SubscriptionSummary {
     pub quota: Quota,
 }
 impl Subscription {
+    pub fn refresh_due(&self, now: u64) -> bool {
+        self.refresh_hours != 0
+            && self
+                .last_success
+                .is_none_or(|last| now.saturating_sub(last) >= u64::from(self.refresh_hours) * 3600)
+            && self
+                .last_attempt
+                .is_none_or(|last| now.saturating_sub(last) >= 300)
+    }
+
     pub fn summary(&self) -> SubscriptionSummary {
         SubscriptionSummary {
             last_changed: self.history.first().map(|entry| entry.at),
@@ -172,10 +212,12 @@ impl Subscription {
         {
             return Err("Укажите название подписки до 80 символов");
         }
-        if !matches!(self.refresh_hours, 0 | 6 | 12 | 24) {
+        if !SUBSCRIPTION_REFRESH_HOURS.contains(&self.refresh_hours) {
             return Err("Недопустимый интервал обновления");
         }
-        if !crate::providers::printable(&self.user_agent, 160) {
+        if !crate::providers::printable(&self.user_agent, 160)
+            || (!self.user_agent.is_empty() && self.user_agent.trim().is_empty())
+        {
             return Err("User-Agent должен содержать печатные ASCII-символы");
         }
         Ok(())
@@ -227,7 +269,7 @@ impl Subscription {
             &self.user_agent
         };
         let mut out = BTreeMap::from([
-            ("User-Agent".into(), agent.clone()),
+            ("User-Agent".into(), effective_agent(agent)),
             (
                 "Accept".into(),
                 "text/plain, application/yaml, application/json, application/octet-stream".into(),
@@ -271,6 +313,45 @@ pub fn subscription_url(text: &str, allow_http: bool) -> Result<Url, &'static st
     Ok(url)
 }
 impl Library {
+    pub fn set_subscription_refresh(
+        &mut self,
+        changes: &[SubscriptionRefreshSetting],
+    ) -> Result<(), &'static str> {
+        if changes.len() > self.subscriptions.len() {
+            return Err("Список подписок изменился. Откройте настройки заново");
+        }
+        let mut seen = HashSet::new();
+        let mut pending = Vec::new();
+        for change in changes {
+            if !seen.insert(change.id)
+                || !SUBSCRIPTION_REFRESH_HOURS.contains(&change.refresh_hours)
+            {
+                return Err("Недопустимый интервал обновления");
+            }
+            let (index, current) = self
+                .subscriptions
+                .iter()
+                .enumerate()
+                .find(|(_, source)| source.id == change.id)
+                .ok_or("Список подписок изменился. Откройте настройки заново")?;
+            if current.refresh_hours != change.refresh_hours || current.vpn_only != change.vpn_only
+            {
+                let generation = current
+                    .generation
+                    .checked_add(1)
+                    .ok_or("Счётчик обновлений исчерпан")?;
+                pending.push((index, generation, change));
+            }
+        }
+        for (index, generation, change) in pending {
+            let current = &mut self.subscriptions[index];
+            current.refresh_hours = change.refresh_hours;
+            current.vpn_only = change.vpn_only;
+            current.generation = generation;
+        }
+        Ok(())
+    }
+
     pub fn put_subscription(&mut self, input: SubscriptionInput) -> Result<Uuid, &'static str> {
         let id = input.id.unwrap_or_else(Uuid::new_v4);
         let previous = self.subscriptions.iter().find(|s| s.id == id);
@@ -471,6 +552,111 @@ mod tests {
             vpn_only: false,
             allow_http: false,
         }
+    }
+    #[test]
+    fn short_intervals_and_vpn_only_can_be_changed_together() {
+        let mut library = Library::default();
+        let first = library.put_subscription(input()).unwrap();
+        let second = library
+            .put_subscription(SubscriptionInput {
+                url: "https://example.com/other".into(),
+                send_hwid: true,
+                send_device_info: true,
+                ..input()
+            })
+            .unwrap();
+        let plan = [
+            SubscriptionRefreshSetting {
+                id: first,
+                refresh_hours: 1,
+                vpn_only: true,
+            },
+            SubscriptionRefreshSetting {
+                id: second,
+                refresh_hours: 3,
+                vpn_only: false,
+            },
+        ];
+        let mut invalid = plan.clone();
+        invalid[1].refresh_hours = 4;
+        assert!(library.set_subscription_refresh(&invalid).is_err());
+        assert_eq!(library.subscriptions[0].refresh_hours, 6);
+        assert!(!library.subscriptions[0].vpn_only);
+        invalid[1] = invalid[0].clone();
+        assert!(library.set_subscription_refresh(&invalid).is_err());
+        invalid[1].id = Uuid::new_v4();
+        assert!(library.set_subscription_refresh(&invalid).is_err());
+        assert_eq!(library.subscriptions[0].generation, 0);
+
+        assert!(library.set_subscription_refresh(&plan).is_ok());
+        assert_eq!(library.subscriptions[0].refresh_hours, 1);
+        assert!(library.subscriptions[0].vpn_only && !library.subscriptions[0].send_hwid);
+        assert!(library.subscriptions[1].send_hwid && library.subscriptions[1].send_device_info);
+        assert_eq!(library.subscriptions[0].generation, 1);
+        assert_eq!(library.subscriptions[1].refresh_hours, 3);
+        assert!(library.validate().is_ok());
+        assert!(library.set_subscription_refresh(&plan).is_ok());
+        assert_eq!(library.subscriptions[0].generation, 1);
+    }
+
+    #[test]
+    fn moth_user_agent_uses_running_version_and_custom_agent_is_unchanged() {
+        assert_eq!(effective_agent("Moth"), default_agent());
+        assert_eq!(effective_agent("Moth/1.0.4-beta.2"), "Moth/1.0.4-beta.2");
+        assert_eq!(effective_agent("Moth/123 custom"), "Moth/123 custom");
+        assert_eq!(effective_agent("v2rayNG/2.3.11"), "v2rayNG/2.3.11");
+        assert!(Library::default()
+            .put_subscription(SubscriptionInput {
+                user_agent: "   ".into(),
+                ..input()
+            })
+            .is_err());
+    }
+
+    #[test]
+    fn refresh_schedule_waits_after_success_but_retries_after_first_failure() {
+        let mut library = Library::default();
+        library
+            .put_subscription(SubscriptionInput {
+                refresh_hours: 2,
+                ..input()
+            })
+            .unwrap();
+        let source = &mut library.subscriptions[0];
+        assert!(source.refresh_due(100));
+        source.last_attempt = Some(100);
+        assert!(!source.refresh_due(399));
+        assert!(source.refresh_due(400));
+        source.last_success = Some(400);
+        assert!(!source.refresh_due(7599));
+        assert!(source.refresh_due(7600));
+        source.last_attempt = Some(7600);
+        assert!(!source.refresh_due(7899));
+        assert!(source.refresh_due(7900));
+        source.refresh_hours = 0;
+        assert!(!source.refresh_due(u64::MAX));
+    }
+
+    #[test]
+    fn quota_threshold_has_no_integer_overflow_or_unknown_limit_alert() {
+        for (used_bytes, total_bytes, threshold, expected) in [
+            (9, 10, 90, true),
+            (89, 100, 90, false),
+            (100, 100, 0, false),
+            (100, 0, 90, false),
+            (u64::MAX - 1, u64::MAX, 95, true),
+        ] {
+            assert_eq!(
+                Quota {
+                    used_bytes: Some(used_bytes),
+                    total_bytes: Some(total_bytes),
+                    ..Default::default()
+                }
+                .reaches(threshold),
+                expected
+            );
+        }
+        assert!(!Quota::default().reaches(90));
     }
     #[test]
     fn partial_refresh_never_discards_existing_servers() {

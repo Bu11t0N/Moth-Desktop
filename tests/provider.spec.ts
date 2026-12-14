@@ -1,7 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function setup(page: Page) {
-  await page.addInitScript(() => {
+async function setup(page: Page, daysToExpiry = 2) {
+  await page.clock.setFixedTime(new Date("2026-12-14T12:00:00.000Z"));
+  await page.addInitScript((days) => {
+    localStorage.setItem("moth.experience.v1", JSON.stringify({ subscriptionHistory: true }));
     const w = window as unknown as {
       isTauri: boolean;
       __TAURI_INTERNALS__: unknown;
@@ -19,6 +21,9 @@ async function setup(page: Page) {
       defaults: { os: "Windows", osVersion: "11", model: "Desktop" },
       device: { os: "", osVersion: "", model: "" },
     };
+    const expires = new Date();
+    expires.setDate(expires.getDate() + days);
+    expires.setHours(23, 59, 59, 0);
     const source = {
       id: "demo",
       name: "Demo",
@@ -38,7 +43,7 @@ async function setup(page: Page) {
       quota: {
         usedBytes: 83,
         totalBytes: 100,
-        expires: Math.floor(Date.now() / 1000) + 3600,
+        expires: Math.floor(expires.getTime() / 1000),
       },
     };
     const state = {
@@ -93,6 +98,7 @@ async function setup(page: Page) {
             announcement: "<img src=x> test",
             links: [["news", "https://example.invalid"]],
             logo: false,
+            responseNames: { headers: ["announce"], fields: ["support-url"], raw: "synthetic-private-value" },
             history: [
               {
                 at: 900,
@@ -107,10 +113,10 @@ async function setup(page: Page) {
         return state;
       },
     };
-  });
+  }, daysToExpiry);
   await page.goto("/");
   await expect(page.locator("aside.provider-notice")).toContainText(
-    "Subscription expires soon",
+    daysToExpiry === 0 ? "Subscription expires today" : "Subscription expires soon",
   );
 }
 
@@ -124,7 +130,7 @@ test("subscription defaults, opt-ins and the masked preview agree", async ({
   await settings.locator("[data-hwid-copy]").click();
   await expect(settings.locator("#device-id")).toHaveValue("");
   await expect(settings.locator("#hwid-message")).toContainText("copied");
-  await settings.locator("summary").first().click();
+  await settings.getByText("Edit HWID and device details", { exact: true }).click();
   await settings.locator("[name=customHwid]").fill("synthetic-hwid");
   await settings.locator("[name=model]").fill("Notebook");
   await settings.locator("[name=trafficWarning]").selectOption("80");
@@ -159,6 +165,10 @@ test("subscription defaults, opt-ins and the masked preview agree", async ({
   ]);
 });
 
+test("a subscription ending on the local calendar date has a distinct warning", async ({ page }) => {
+  await setup(page, 0);
+});
+
 test("announcements and history render as text; links only copy on explicit request", async ({
   page,
 }) => {
@@ -170,8 +180,13 @@ test("announcements and history render as text; links only copy on explicit requ
     "<img src=x> test",
   );
   await expect(dialog.locator("img")).toHaveCount(0);
-  await dialog.locator("summary").click();
-  await expect(dialog.locator("li")).toHaveText(["New", "Updated", "Old"]);
+  const history=dialog.locator("[data-subscription-change]");
+  await history.locator("summary").click();
+  await expect(history.locator("li")).toHaveText(["New", "Updated", "Old"]);
+  const names=dialog.locator("[data-response-names]");
+  await names.locator("summary").click();
+  await expect(names.locator("code")).toHaveText(["announce", "support-url"]);
+  await expect(names).not.toContainText("synthetic-private-value");
   await dialog.locator("[data-link]").click();
   await expect(dialog.locator("[role=status]")).toContainText("Link copied");
   expect(await page.evaluate(() => (window as any).requests)).toEqual(["news"]);

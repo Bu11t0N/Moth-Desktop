@@ -1,3 +1,4 @@
+import { experiencePreferences } from "./experience";
 import { invoke } from "@tauri-apps/api/core";
 import {
   call,
@@ -25,15 +26,33 @@ const btn = (root: HTMLElement, key: string) =>
 const mask = "••••••••••";
 const deviceKeys = ["os", "osVersion", "model"] as const;
 const deviceHeaders = ["x-device-os", "x-ver-os", "x-device-model"];
+const refreshHours = [0, 1, 2, 3, 6, 12, 24] as const;
+const activeAgent = (value: string, version: string) =>
+  !value || value === "Moth" ? `Moth/${version}` : value;
+
+export function refreshOptions(selected = 0) {
+  const labels = [
+    t("Вручную", "Manual"),
+    t("Каждый час", "Every hour"),
+    t("Каждые 2 часа", "Every 2 hours"),
+    t("Каждые 3 часа", "Every 3 hours"),
+    t("Каждые 6 часов", "Every 6 hours"),
+    t("Каждые 12 часов", "Every 12 hours"),
+    t("Раз в сутки", "Once a day"),
+  ];
+  return refreshHours
+    .map((n, i) => `<option value="${n}" ${n === selected ? "selected" : ""}>${labels[i]}</option>`)
+    .join("");
+}
 
 // Moth Android 1.0.4 UserAgents.kt. Happ and Mihomo have no versioned
 // presets in that file. Keep their optional product tokens unversioned.
-function presets(state: Snapshot, global: boolean) {
+function presets(global: boolean) {
   return [
     ...(!global
       ? [["inherit", t("Общая настройка", "Use global setting"), ""]]
       : []),
-    ["moth", "Moth", global ? "" : `Moth/${state.version}`],
+    ["moth", "Moth", global ? "" : "Moth"],
     ["v2rayng", "v2rayNG", "v2rayNG/2.3.11"],
     [
       "hiddify",
@@ -52,14 +71,14 @@ export function agentFields() {
 }
 function bindAgent(
   form: HTMLFormElement,
-  state: Snapshot,
   value: string,
   global: boolean,
   update: () => void,
 ) {
   const agent = field(form, "userAgent");
   const preset = form.querySelector<HTMLSelectElement>("[name=agentPreset]")!;
-  const choices = presets(state, global);
+  const choices = presets(global);
+  if (global && value === "Moth") value = "";
   preset.replaceChildren(
     ...choices.map(([id, name]) => new Option(name, id)),
     new Option(t("Свой User-Agent", "Custom User-Agent"), "custom"),
@@ -132,10 +151,7 @@ export function setupSourceAgent(
     if (replaced) hwid.checked = false;
     info.disabled = !hwid.checked;
     if (info.disabled) info.checked = false;
-    const ua =
-      field(form, "userAgent").value ||
-      prefs?.userAgent ||
-      `Moth/${state.version}`;
+    const ua = activeAgent(field(form, "userAgent").value || prefs?.userAgent || "", state.version);
     preview(
       form,
       ua,
@@ -145,7 +161,7 @@ export function setupSourceAgent(
     );
     form.querySelector<HTMLElement>("[data-replaced]")!.hidden = !replaced;
   };
-  bindAgent(form, state, source?.userAgent || "", false, render);
+  bindAgent(form, source?.userAgent || "", false, render);
   hwid.onchange = render;
   info.onchange = render;
   return render;
@@ -171,9 +187,13 @@ function warning(s: Subscription, state: Snapshot) {
   }
   if (state.providerPreferences?.expiryWarning !== false && expires) {
     const left = expires * 1000 - Date.now();
+    const calendarDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+    const days = calendarDay(new Date(expires * 1000)) - calendarDay(new Date());
     if (left <= 0)
       warnings.push(t("Срок подписки истёк", "Subscription expired"));
-    else if (left <= 3 * 86400000)
+    else if (days === 0)
+      warnings.push(t("Срок подписки истекает сегодня", "Subscription expires today"));
+    else if (days <= 3)
       warnings.push(
         t("Срок подписки скоро истечёт", "Subscription expires soon") +
           " · " +
@@ -238,6 +258,8 @@ export function subscriptionStats(s: Subscription, state: Snapshot) {
 
 export function providerSettings(state: Snapshot) {
   return `<article class="settings-card"><h2>${t("Подписки", "Subscriptions")}</h2>
+    <div class="setting"><span>${t("Автообновление и список подписок только через VPN", "Scheduled refresh and VPN-only sources")}</span>
+    <button class="button subtle" data-subscription-plan-open>${t("Расписание и VPN", "Schedule and VPN")}</button></div>
     <div class="setting"><span>${t("HWID, данные устройства, User-Agent и предупреждения", "HWID, device data, User-Agent and alerts")}</span>
     <button class="button subtle" data-hwid>${t("Настройки подписок", "Subscription settings")}</button></div></article>
     ${providerDialogs(state)}`;
@@ -252,12 +274,20 @@ export function providerDialogs(state: Snapshot) {
   ];
   const checked = (v?: boolean) => (v !== false ? "checked" : "");
   const threshold = prefs?.trafficWarning ?? 90;
-  return `<dialog id="hwid-dialog" aria-labelledby="hwid-heading">
+  const recipients = (state.subscriptions || []).filter(
+    (s) => s.https && s.sendHwid && prefs?.hwidEnabled !== false,
+  );
+  return subscriptionPlan(state) + `<dialog id="hwid-dialog" aria-labelledby="hwid-heading">
     <form autocomplete="off">
       <h2 id="hwid-heading">${t("Настройки подписок", "Subscription settings")}</h2>
       <p class="muted">${t("Настройки действуют только для запросов подписок. Данные устройства получают только выбранные в настройках подписки HTTPS-провайдеры.", "Only subscription requests use these settings. Only HTTPS providers with your consent receive device data.")}</p>
       <label><input name="hwidEnabled" type="checkbox" ${checked(prefs?.hwidEnabled)}> ${t("Разрешить передачу HWID", "Allow sending HWID")}</label>
       <label><input name="deviceEnabled" type="checkbox" ${checked(prefs?.deviceEnabled)}> ${t("Разрешить отправку данных устройства вместе с HWID", "Allow sending device details with HWID")}</label>
+      <details>
+        <summary>${t("Получатели данных устройства", "Device data recipients")} · ${recipients.length}</summary>
+        <p class="dialog-help">${t("Разрешение меняется отдельно в каждой подписке на вкладке «Серверы».", "Grant access separately for each subscription on the Servers tab.")}</p>
+        ${recipients.length ? `<ul>${recipients.map((s) => `<li><bdi translate="no">${esc(s.name)}</bdi> · HWID${s.sendDeviceInfo && prefs?.deviceEnabled !== false ? t(" и данные устройства", " and device details") : ""}</li>`).join("")}</ul>` : `<p>${t("Никому", "Nobody")}</p>`}
+      </details>
       <label>${prefs?.hasCustomHwid ? t("Свой HWID", "Custom HWID") : t("Случайный HWID этой установки", "Random installation HWID")}
         <input id="device-id" aria-label="HWID" readonly placeholder="${mask}" spellcheck="false">
       </label>
@@ -283,7 +313,7 @@ export function providerDialogs(state: Snapshot) {
       <label>${t("Предупреждать при расходе трафика", "Warn when traffic usage reaches")}
         <select name="trafficWarning">${[0, ...Array.from({ length: 21 }, (_, i) => 75 + i)].map((v) => `<option value="${v}" ${threshold === v ? "selected" : ""}>${v ? v + "%" : t("Выключено", "Off")}</option>`).join("")}</select>
       </label>
-      <label><input type="checkbox" name="expiryWarning" ${checked(prefs?.expiryWarning)}> ${t("Напоминать за три дня до окончания подписки", "Remind me three days before expiry")}</label>
+      <label><input type="checkbox" name="expiryWarning" ${checked(prefs?.expiryWarning)}> ${t("Напоминать за три дня и в день окончания подписки", "Remind me three days before expiry and on the expiry date")}</label>
       <p class="dialog-error" role="alert"></p>
       <div class="dialog-actions">
         <button type="button" class="button subtle" data-hwid-close>${t("Закрыть", "Close")}</button>
@@ -306,6 +336,7 @@ export function bindProvider(
 ) {
   const dialog = root.querySelector<HTMLDialogElement>("#hwid-dialog");
   if (!dialog) return;
+  bindSubscriptionPlan(root, state, update);
   const form = dialog.querySelector("form")!;
   const value = form.querySelector<HTMLInputElement>("#device-id")!;
   const message = form.querySelector("#hwid-message")!;
@@ -323,7 +354,7 @@ export function bindProvider(
     custom.disabled = reset?.checked ?? false;
     preview(
       form,
-      field(form, "userAgent").value || `Moth/${state.version}`,
+      activeAgent(field(form, "userAgent").value, state.version),
       field(form, "hwidEnabled").checked,
       field(form, "deviceEnabled").checked,
       deviceValues(state, form),
@@ -332,7 +363,6 @@ export function bindProvider(
   btn(root, "hwid").onclick = () => {
     bindAgent(
       form,
-      state,
       state.providerPreferences?.userAgent || "",
       true,
       render,
@@ -418,6 +448,93 @@ export function bindProvider(
   bindDetails(root);
 }
 
+function subscriptionPlan(state: Snapshot) {
+  const sources = state.subscriptions || [];
+  return `<dialog id="subscription-plan" aria-labelledby="subscription-plan-heading">
+    <form>
+      <h2 id="subscription-plan-heading">${t("Расписание и VPN", "Schedule and VPN")}</h2>
+      <p class="muted">${t("Автообновление работает, пока Moth запущен. Для отмеченных подписок прямой запрос запрещён даже при остановке VPN.", "Automatic refresh runs while Moth is running. Marked subscriptions never use a direct request, even if the VPN stops.")}</p>
+      ${sources.length ? `
+        <label>${t("Интервал для всех подписок", "Interval for all subscriptions")}
+          <select name="allHours"><option value="" selected>${t("Не менять", "No change")}</option>${refreshOptions(-1)}</select>
+        </label>
+        <div class="subscription-plan-grid">${sources.map((s) => `
+          <fieldset data-plan-source="${esc(s.id)}">
+            <legend><bdi translate="no">${esc(s.name)}</bdi></legend>
+            <label>${t("Автообновление", "Automatic refresh")}
+              <select name="refreshHours">${refreshOptions(s.refreshHours)}</select>
+            </label>
+            <label><input type="checkbox" name="vpnOnly" ${s.vpnOnly ? "checked" : ""}>
+              ${t("Только через VPN", "VPN only")}
+            </label>
+          </fieldset>
+        `).join("")}</div>`
+        : `<p>${t("Нет подписок. Добавьте подписку на вкладке «Серверы».", "No subscriptions yet. Add one on the Servers tab.")}</p>`}
+      <p class="dialog-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button subtle" data-subscription-plan-close>${t("Закрыть", "Close")}</button>
+        <button type="submit" class="button" ${sources.length ? "" : "disabled"}>${t("Сохранить расписание", "Save schedule")}</button>
+      </div>
+    </form>
+  </dialog>`;
+}
+
+function bindSubscriptionPlan(
+  root: HTMLElement,
+  state: Snapshot,
+  update: (next: Snapshot) => void,
+) {
+  const dialog = root.querySelector<HTMLDialogElement>("#subscription-plan")!;
+  const form = dialog.querySelector("form")!;
+  const close = btn(form, "subscription-plan-close");
+  const save = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+  const all = form.querySelector<HTMLSelectElement>("[name=allHours]");
+  const error = form.querySelector<HTMLElement>(".dialog-error")!;
+  root.querySelectorAll<HTMLButtonElement>("[data-subscription-plan-open]")
+    .forEach((open) => {
+      open.onclick = () => {
+        form.reset();
+        error.textContent = "";
+        dialog.showModal();
+      };
+    });
+  close.onclick = () => dialog.close();
+  dialog.oncancel = (e) => { if (close.disabled) e.preventDefault(); };
+  if (all) all.onchange = () => {
+    if (!all.value) return;
+    form.querySelectorAll<HTMLSelectElement>("[name=refreshHours]")
+      .forEach((select) => (select.value = all.value));
+    all.value = "";
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (save.disabled) return;
+    const rows = new Map((state.subscriptions || []).map((s) => [s.id, s]));
+    const changes = Array.from(form.querySelectorAll<HTMLFieldSetElement>("[data-plan-source]"))
+      .flatMap((row) => {
+        const id = row.dataset.planSource!;
+        const before = rows.get(id)!;
+        const refreshHours = Number(row.querySelector("select")!.value);
+        const vpnOnly = row.querySelector("input")!.checked;
+        return refreshHours !== before.refreshHours || vpnOnly !== before.vpnOnly
+          ? [{ id, refreshHours, vpnOnly }]
+          : [];
+      });
+    if (!changes.length) return dialog.close();
+    error.textContent = "";
+    close.disabled = save.disabled = true;
+    try {
+      const next = await call("save_subscription_plan", { changes });
+      dialog.close();
+      update(next);
+    } catch (e) {
+      error.textContent = String(e);
+    } finally {
+      close.disabled = save.disabled = false;
+    }
+  };
+}
+
 type Change = {
   at: number;
   added: string[];
@@ -432,19 +549,32 @@ type Details = {
   links: ["support" | "website" | "news", string][];
   logo: boolean;
   history: Change[];
+  responseNames?: { headers: string[]; fields: string[] } | null;
 };
 function changeHtml(entry: Change) {
   const list = (title: string, names: string[]) =>
     names.length
       ? `<h4>${title} (${names.length})</h4><ul translate="no">${names.map((n) => `<li><bdi>${esc(n)}</bdi></li>`).join("")}</ul>`
       : "";
-  return `<details><summary>${date(entry.at)} · +${entry.added.length} / ~${entry.changed.length} / −${entry.removed.length}</summary>
+  return `<details data-subscription-change><summary>${date(entry.at)} · +${entry.added.length} / ~${entry.changed.length} / −${entry.removed.length}</summary>
     ${entry.metadata ? `<p>${t("Изменились условия или сведения провайдера", "Provider details or terms changed")}</p>` : ""}
     ${entry.policy ? `<p>${t("Изменён профиль Clash", "Clash profile changed")}</p>` : ""}
     ${list(t("Добавлены", "Added"), entry.added)}
     ${list(t("Изменены", "Changed"), entry.changed)}
     ${list(t("Удалены", "Removed"), entry.removed)}
     ${entry.truncated ? `<p>${t("Показано до 500 имён в каждой группе", "Up to 500 names per group")}</p>` : ""}
+    </details>`;
+}
+function responseNamesHtml(details: Details) {
+  const values = (names?: string[]) => Array.isArray(names) ? names
+    .filter(n => typeof n === "string" && /^[a-z][a-z0-9-]{0,40}$/.test(n)).slice(0, 16)
+    .map(n => `<li><code>${esc(n)}</code></li>`).join("") : "";
+  const http = values(details.responseNames?.headers);
+  const fields = values(details.responseNames?.fields);
+  const none = `<p>${t("Нет записей","No entries")}</p>`;
+  return `<details data-response-names><summary>${t("Заголовки и поля ответа", "Response header and field names")}</summary>
+    <p class="muted">${t("Только известные имена, без значений и адресов. Данные в памяти после успешного обновления списка серверов.", "Only recognized names, without values or addresses. Kept in memory after a successful server-list refresh.")}</p>
+    ${details.responseNames ? `<h4>HTTP</h4>${http ? `<ul translate="no">${http}</ul>` : none}<h4>${t("Тело ответа","Response body")}</h4>${fields ? `<ul translate="no">${fields}</ul>` : none}` : `<p>${t("Обновите список серверов подписки.","Refresh this subscription’s server list.")}</p>`}
     </details>`;
 }
 function bindDetails(root: HTMLElement) {
@@ -476,7 +606,7 @@ function bindDetails(root: HTMLElement) {
           ${d.logo ? `<button type="button" class="button subtle" data-logo>${t("Загрузить логотип с сервера подписки", "Load logo from subscription server")}</button>` : ""}
           ${d.links.length ? `<p class="dialog-help">${t("Ссылки могут содержать данные доступа. Не пересылайте их.", "Links may include access tokens. Keep them private.")}</p>` : ""}
           ${d.links.map(([key, origin], i) => `<button class="button subtle" data-link="${i}">${t("Копировать", "Copy")} · ${names[key]} · ${esc(origin)}</button>`).join("")}
-          ${d.history.map(changeHtml).join("")}`;
+          ${experiencePreferences().subscriptionHistory ? d.history.map(changeHtml).join("") : ""}${responseNamesHtml(d)}`;
         content
           .querySelectorAll<HTMLButtonElement>("[data-link]")
           .forEach((link) => {

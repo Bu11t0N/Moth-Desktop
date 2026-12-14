@@ -10,6 +10,7 @@ mod autostart;
 mod backup;
 mod clash;
 mod client_links;
+mod crash_log;
 mod diagnostics;
 mod guard;
 #[cfg(all(any(windows, target_os = "linux"), debug_assertions))]
@@ -27,11 +28,12 @@ struct AppState {
     autostart_gate: Mutex<()>,
     system_proxy_gate: Mutex<()>,
     diagnostics: diagnostics::Journal,
+    response_names: subscriptions::ResponseJournal,
     store: ProfileStore,
     library: Mutex<Library>,
     engines: moth_engine::EngineSet,
     engine_status: Vec<moth_engine::EngineStatus>,
-    probe_gate: tokio::sync::Mutex<()>,
+    probe_gate: tokio::sync::Semaphore,
     subscription_gate: tokio::sync::Mutex<()>,
     policy_preview: Mutex<Option<clash::Staged>>,
 }
@@ -192,16 +194,47 @@ fn parse_routing_rules(text: String) -> Result<Vec<moth_core::RoutingRule>, Stri
     moth_core::import_rules(&text).map_err(str::to_owned)
 }
 #[tauri::command]
-fn save_connection_settings(
+fn preview_routing_rules(
+    text: String,
+    existing: Vec<moth_core::RoutingRule>,
+    default_kind: moth_core::RuleKind,
+    default_target: moth_core::RuleTarget,
+) -> Result<moth_core::RuleImportPreview, String> {
+    moth_core::preview_rules(&text, &existing, default_kind, default_target).map_err(str::to_owned)
+}
+
+#[tauri::command]
+async fn save_connection_settings(
     input: moth_core::ConnectionSettings,
-    state: tauri::State<AppState>,
+    state: tauri::State<'_, AppState>,
 ) -> Result<Snapshot, String> {
     input.validate().map_err(str::to_owned)?;
+    let input = verify_split_paths(input).await?;
+    moth_core::validate_unique_rule_matches(&input.rules).map_err(str::to_owned)?;
     mutate(&state, |library| {
         library.settings = input;
         Ok(())
     })
 }
+async fn verify_split_paths(
+    mut settings: moth_core::ConnectionSettings,
+) -> Result<moth_core::ConnectionSettings, String> {
+    if settings.split_mode == moth_core::SplitMode::Only && !settings.split_apps.is_empty() {
+        return tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || {
+                moth_platform::verify_only_apps(&mut settings)?;
+                Ok::<_, &'static str>(settings)
+            }),
+        )
+        .await
+        .map_err(|_| "Пути приложений недоступны".to_owned())?
+        .map_err(|_| "Не удалось проверить пути приложений".to_owned())?
+        .map_err(str::to_owned);
+    }
+    Ok(settings)
+}
+
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ProbeFailure {
@@ -229,9 +262,9 @@ async fn probe_server(
 async fn run_probe(id: Uuid, state: &AppState) -> Result<moth_engine::ProbeResult, ProbeFailure> {
     let _probe = state
         .probe_gate
-        .try_lock()
-        .map_err(|_| "Другая проверка ещё выполняется")?;
-    let (profile, health_url) = {
+        .try_acquire()
+        .map_err(|_| "Достигнут предел одновременных проверок")?;
+    let (profile, endpoint, mode, timeout_ms) = {
         let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
         let profile = library
             .profiles
@@ -239,24 +272,47 @@ async fn run_probe(id: Uuid, state: &AppState) -> Result<moth_engine::ProbeResul
             .find(|p| p.id == id)
             .cloned()
             .ok_or("Сервер не найден")?;
-        (profile, library.settings.health_url.clone())
+        (
+            profile,
+            library.settings.probe_endpoint().to_owned(),
+            library.settings.probe_mode,
+            library.settings.probe_timeout_ms,
+        )
     };
+    if mode == moth_core::ProbeMode::Tcp {
+        return state
+            .engines
+            .probe_tcp(&profile, timeout_ms)
+            .await
+            .map_err(|e| ProbeFailure::Check {
+                code: e.probe_code(),
+            });
+    }
     #[cfg(any(windows, target_os = "linux"))]
     {
         let link = moth_core::share_link(&profile)?;
-        match moth_ipc::ServiceClient::production()
-            .call(moth_ipc::Command::Probe {
-                link,
-                health_url: (health_url != moth_core::DEFAULT_HEALTH_URL)
-                    .then(|| health_url.clone()),
-            })
-            .await
+        let command = if mode == moth_core::ProbeMode::Full
+            && timeout_ms == moth_core::DEFAULT_PROBE_TIMEOUT_MS
         {
+            moth_ipc::Command::Probe {
+                link,
+                health_url: (endpoint != moth_core::DEFAULT_HEALTH_URL).then(|| endpoint.clone()),
+            }
+        } else {
+            moth_ipc::Command::ProbeWithOptions {
+                link,
+                url: endpoint.clone(),
+                mode,
+                timeout_ms,
+            }
+        };
+        match moth_ipc::ServiceClient::production().call(command).await {
             Ok(response) => {
                 return match response.result {
                     moth_ipc::Reply::Probe { latency_ms } => Ok(moth_engine::ProbeResult {
                         profile_id: id,
                         latency_ms,
+                        mode,
                     }),
                     moth_ipc::Reply::Failure { code } => Err(ProbeFailure::Check { code }),
                     _ => Err("Некорректный ответ службы".into()),
@@ -268,7 +324,7 @@ async fn run_probe(id: Uuid, state: &AppState) -> Result<moth_engine::ProbeResul
     }
     state
         .engines
-        .probe_with_health_url(&profile, &health_url)
+        .probe_with_options(&profile, &endpoint, mode, timeout_ms)
         .await
         .map_err(|e| ProbeFailure::Check {
             code: e.probe_code(),
@@ -432,6 +488,12 @@ async fn connect_vpn(
         )
     };
     preferences.validate().map_err(str::to_owned)?;
+    // The local proxy doesn't apply system per-app routing.
+    let policy = if preferences.mode == moth_core::ConnectionMode::Tun {
+        verify_split_paths(policy).await?
+    } else {
+        policy
+    };
     if preferences.mode == moth_core::ConnectionMode::Proxy || preferences.system_proxy {
         let handle = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -527,6 +589,7 @@ fn main() {
             });
         return;
     }
+    traffic::start_clock();
     tauri::Builder::default()
         .manage(updater::state(None))
         .manage(backup::BackupState::default())
@@ -545,6 +608,7 @@ fn main() {
             };
             #[cfg(not(debug_assertions))]
             let directory = app.path().app_local_data_dir()?;
+            app.manage(crash_log::CrashLog::install(&directory));
             let store = ProfileStore::new(directory);
             let library = store.load()?;
             let automatic = library
@@ -565,11 +629,12 @@ fn main() {
                 autostart_gate: Mutex::new(()),
                 system_proxy_gate: Mutex::new(()),
                 diagnostics: diagnostics::Journal::default(),
+                response_names: subscriptions::ResponseJournal::default(),
                 store,
                 library: Mutex::new(library),
                 engines,
                 engine_status,
-                probe_gate: tokio::sync::Mutex::new(()),
+                probe_gate: tokio::sync::Semaphore::new(moth_core::MAX_PARALLEL_PROBES.into()),
                 subscription_gate: tokio::sync::Mutex::new(()),
                 policy_preview: Mutex::new(None),
             });
@@ -602,12 +667,20 @@ fn main() {
             proxy::acknowledge_proxy_recovery,
             autostart::autostart_status,
             autostart::set_autostart,
+            tray::set_tray_preferences,
             about::license_document,
+            about::bundled_changelog,
+            about::open_project_page,
+            about::release_history,
             diagnostics::diagnostic_snapshot,
             diagnostics::clear_diagnostics,
+            diagnostics::set_diagnostic_level,
+            crash_log::crash_record,
+            crash_log::clear_crash_record,
             guard::egress_guard_status,
             traffic::close_flows,
             traffic::traffic_snapshot,
+            traffic::resource_snapshot,
             traffic::traffic_history,
             traffic::set_traffic_history,
             guard::set_egress_guard,
@@ -617,6 +690,7 @@ fn main() {
             backup::discard_backup,
             backup::undo_backup,
             parse_routing_rules,
+            preview_routing_rules,
             save_connection_settings,
             subscriptions::save_subscription,
             subscriptions::delete_subscription,
@@ -624,6 +698,7 @@ fn main() {
             subscriptions::get_device_id,
             subscriptions::copy_device_id,
             subscriptions::save_provider_preferences,
+            subscriptions::save_subscription_plan,
             subscriptions::provider_details,
             subscriptions::provider_logo,
             subscriptions::copy_provider_link,

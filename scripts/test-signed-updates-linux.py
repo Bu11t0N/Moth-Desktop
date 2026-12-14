@@ -121,7 +121,7 @@ def main():
                     if not (job/'installing.event').exists(): raise RuntimeError('Actual package installation was not reached')
                     if case=='rollback' and (not (job/'rollingBack.event').exists() or not Path('/run/moth-update-acceptance-poststart').exists()):
                         raise RuntimeError('Rollback did not reach the forced post-start failure')
-                expected='0.4.1' if case=='success' else '0.3.8'
+                expected='0.4.2' if case=='success' else '0.3.8'
                 health=json.loads(run('/usr/lib/moth-desktop/moth-service','--status').stdout)
                 if health['version']!=expected or not all(engine['available'] for engine in health['engines']):
                     raise RuntimeError('Installed coordinated component versions are not healthy')

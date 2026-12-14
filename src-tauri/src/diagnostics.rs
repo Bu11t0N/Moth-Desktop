@@ -11,6 +11,8 @@ use tauri::Manager;
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Code {
+    ServiceSample,
+    CounterSample,
     ConnectStarted,
     ConnectVerified,
     ConnectFailed,
@@ -58,9 +60,33 @@ pub struct Event {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latency_ms: Option<u64>,
 }
+#[derive(Clone, Copy, Default, PartialEq, PartialOrd, serde::Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CaptureLevel {
+    Off,
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+    Verbose,
+}
+impl CaptureLevel {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Error => "error",
+            Self::Warn => "warning",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Verbose => "verbose",
+        }
+    }
+}
 #[derive(Default)]
 struct Inner {
     events: VecDeque<Event>,
+    capture: CaptureLevel,
     last_tunnel: Option<(moth_ipc::TunnelPhase, Option<moth_ipc::ErrorCode>)>,
     available: Option<bool>,
     last_update: Option<Code>,
@@ -169,6 +195,8 @@ fn append(
         _ => "connection",
     };
     let level = match code {
+        Code::ServiceSample => CaptureLevel::Debug,
+        Code::CounterSample => CaptureLevel::Verbose,
         Code::ConnectFailed
         | Code::ImportFailed
         | Code::ProbeError
@@ -176,20 +204,23 @@ fn append(
         | Code::UpdateFailed
         | Code::StorageFailed
         | Code::GuardFailed
-        | Code::AutostartFailed => "error",
+        | Code::AutostartFailed => CaptureLevel::Error,
         Code::ServiceUnavailable
         | Code::Recovering
         | Code::CheckFailed
         | Code::ImportPartial
-        | Code::SubscriptionPartial => "warning",
-        _ => "info",
+        | Code::SubscriptionPartial => CaptureLevel::Warn,
+        _ => CaptureLevel::Info,
     };
+    if level > inner.capture {
+        return;
+    }
     inner.events.push_back(Event {
         at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs(),
-        level,
+        level: level.label(),
         category,
         code,
         reason,
@@ -245,9 +276,36 @@ pub fn clear_diagnostics(state: tauri::State<AppState>) -> Result<Snapshot, Stri
         .clear();
     diagnostic_snapshot(state)
 }
+#[tauri::command]
+pub fn set_diagnostic_level(
+    level: CaptureLevel,
+    state: tauri::State<AppState>,
+) -> Result<(), &'static str> {
+    state
+        .diagnostics
+        .0
+        .lock()
+        .map_err(|_| "journalUnavailable")?
+        .capture = level;
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capture_level_filters_new_events_without_removing_prior_events() {
+        let journal = Journal::default();
+        journal.record(Code::CounterSample, None);
+        journal.record(Code::ConnectStarted, None);
+        journal.0.lock().unwrap().capture = CaptureLevel::Off;
+        journal.record(Code::ConnectFailed, None);
+        journal.0.lock().unwrap().capture = CaptureLevel::Debug;
+        journal.record(Code::ServiceSample, None);
+        journal.record(Code::CounterSample, None);
+        let inner = journal.0.lock().unwrap();
+        assert_eq!(inner.events.len(), 2);
+        assert_eq!(inner.events[1].level, "debug");
+    }
     #[test]
     fn probes_expose_only_timing_or_a_typed_error() {
         let journal = Journal::default();

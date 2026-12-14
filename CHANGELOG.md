@@ -2,6 +2,16 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## [0.4.2](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.2)
+
+- Separate server checks from active tunnel checks. Set check timeouts, DNS and HTTPS presets, and review routing rules before importing them.
+- Schedule subscriptions per source, require the VPN for selected updates, and see expiry and quota warnings in the app.
+- Restore compatible Android settings and profiles with a preview, explicit merge or replace, and undo.
+- Customize language, theme, sorting and tray counters. Review daily traffic, optional app attribution and live connections.
+- Read bundled changelogs and desktop licenses, or refresh release history from GitHub.
+
+[Android settings coverage](docs/desktop-settings-042.md)
+
 ## [0.4.1](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.1)
 
 - **Updates:** The Updates page checks for a signed release when opened. Start installation yourself, follow the download progress, or cancel the download.

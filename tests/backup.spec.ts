@@ -33,8 +33,13 @@ test("backup preview clears input secrets and requires explicit confirmation", a
           return {
             token: "opaque-fixture",
             summary: {
+              format: "android",
+              appVersion: "1.0.4",
+              encrypted: true,
               servers: 2,
+              localServers: 1,
               subscriptions: 1,
+              vpnOnlySubscriptions: 1,
               favorites: 1,
               rules: 1,
               warnings: ["Synthetic warning <script>unsafe()</script>"],
@@ -67,6 +72,9 @@ test("backup preview clears input secrets and requires explicit confirmation", a
     .click();
   const dialog = page.locator("#backup-preview");
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Android Moth 1.0.4", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("Собственные серверы: 1", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("Только через VPN: 1", { exact: false })).toBeVisible();
   await expect(
     page.getByLabel("Пароль резервной копии", { exact: true }),
   ).toHaveValue("");

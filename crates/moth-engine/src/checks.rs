@@ -44,6 +44,35 @@ fn same_health_contract_for_manual_tun_proxy_and_retry() {
     }
 }
 
+/// Reuse the same client and consume the bounded warm-up body so a keepalive
+/// connection can be reused. A server may close it; this is a second request,
+/// not a guarantee of transport reuse.
+pub(super) async fn measure_https(
+    client: &reqwest::Client,
+    url: &str,
+    mode: moth_core::ProbeMode,
+) -> Result<u64, EngineError> {
+    if mode == moth_core::ProbeMode::Latency {
+        let mut warm = client.get(url).send().await.map_err(failure)?;
+        if !healthy(&warm) {
+            return Err(EngineError::Check(ErrorCode::ProbeRemote));
+        }
+        let mut read = 0usize;
+        while let Some(chunk) = warm.chunk().await.map_err(failure)? {
+            read += chunk.len();
+            if read > 32 * 1024 {
+                return Err(EngineError::Check(ErrorCode::ProbeRemote));
+            }
+        }
+    }
+    let started = std::time::Instant::now();
+    let result = client.get(url).send().await.map_err(failure)?;
+    if !healthy(&result) {
+        return Err(EngineError::Check(ErrorCode::ProbeRemote));
+    }
+    Ok(started.elapsed().as_millis() as u64)
+}
+
 pub(super) fn failure(error: reqwest::Error) -> EngineError {
     EngineError::Check(request_error_code(&error))
 }

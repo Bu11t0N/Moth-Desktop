@@ -40,3 +40,31 @@ test("diagnostic export is previewed and excludes unrelated application state",a
   await page.getByRole("button",{name:"Очистить журнал",exact:true}).click();
   await expect(page.locator("[data-diagnostic-rows]")).not.toContainText("probeFailed");
 });
+test("daily views and real process counters separate measured and unassigned traffic", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w=window as any; w.isTauri=true;
+    const today=Math.floor(Date.now()/86400000);
+    w.__TAURI_INTERNALS__={invoke:async(cmd:string)=>{
+      if(cmd==="tunnel_status")return{phase:"disconnected",ownedByCaller:false,error:null};
+      if(cmd==="update_monitor_mode")return false;
+      if(cmd==="resource_snapshot")return{cpuMs:230,uptimeMs:9000};
+      if(cmd==="traffic_snapshot")throw new Error();
+      if(cmd==="traffic_history")return{enabled:true,trackApps:true,entries:[],daily:[
+        {day:today,bytes:{upload:1024,download:2048},apps:{"Browser.exe":{upload:1024,download:0}}},
+        {day:today-10,bytes:{upload:4096,download:8192},apps:{"Mail.exe":{upload:4096,download:8192}}},
+      ]};
+      return{profiles:[],selected:null,version:"0.4.1",engines:[],capabilities:{platform:"linux",secureStorage:true,systemTunnel:true,killSwitch:true}};
+    }};
+  });
+  await page.goto("/");
+  await page.locator('[data-page="activity"]').click();
+  await expect(page.locator("[data-resource-view]")).toContainText("0.23 s");
+  await expect(page.locator("[data-daily-totals]")).toContainText("↓ 2 KiB · ↑ 1 KiB");
+  await page.locator("[data-app-range]").selectOption("30");
+  await expect(page.locator("[data-app-usage]")).toContainText("Mail.exe");
+  await expect(page.locator("[data-app-usage]")).toContainText("Не отнесено к приложению");
+  await page.locator("[data-usage-range]").selectOption("30");
+  await expect(page.locator("[data-usage-day]")).toHaveCount(30);
+  await page.locator("[data-usage-day]").last().click();
+  await expect(page.locator("[data-usage-day-result]")).toContainText("↓ 2 KiB");
+});

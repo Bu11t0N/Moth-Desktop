@@ -124,11 +124,12 @@ test("native adapter renders untrusted summaries as text and manages selected se
 });
 
 test("keyboard closes import and no external resources are requested", async ({
-  page,
+  page, baseURL,
 }) => {
   const external: string[] = [];
+  const origin = new URL(baseURL!).origin;
   page.on("request", (r) => {
-    if (!r.url().startsWith("http://127.0.0.1:1420")) external.push(r.url());
+    if (new URL(r.url()).origin !== origin) external.push(r.url());
   });
   await page.goto("/");
   await page
@@ -215,6 +216,8 @@ test("authenticated service health is separate from VPN protection", async ({
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
       invoke: async (cmd: string) => {
+        if (cmd === "tunnel_status")
+          return { phase: "disconnected", ownedByCaller: false, error: null };
         if (cmd === "service_status")
           return {
             version: "0.3.4",
@@ -261,6 +264,7 @@ test("VPN follows service transitions and loses connected state when service dis
       isTauri: boolean;
       __TAURI_INTERNALS__: unknown;
       loseService: () => void;
+      completeConnection?: () => void;
     };
     w.isTauri = true;
     let phase = "disconnected";
@@ -278,7 +282,12 @@ test("VPN follows service transitions and loses connected state when service dis
           if (unavailable) throw new Error("Служба недоступна");
           if (cmd === "connect_vpn") {
             phase = "connecting";
-            await new Promise((r) => setTimeout(r, 200));
+            await new Promise<void>((resolve) => {
+              w.completeConnection = () => {
+                delete w.completeConnection;
+                resolve();
+              };
+            });
             phase = "connected";
           }
           if (cmd === "disconnect_vpn") phase = "disconnected";
@@ -314,17 +323,25 @@ test("VPN follows service transitions and loses connected state when service dis
     };
   });
   await page.goto("/");
+  const finishConnect = async () => {
+    await expect.poll(() => page.evaluate(() =>
+      typeof (window as unknown as { completeConnection?: () => void }).completeConnection === "function",
+    )).toBe(true);
+    await page.evaluate(() => (window as unknown as { completeConnection: () => void }).completeConnection());
+  };
   await expect(
     page.getByRole("button", { name: "Подключить", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "Подключить", exact: true }).click();
   await expect(page.getByText("VPN сейчас не защищает трафик")).toBeVisible();
+  await finishConnect();
   await expect(
     page.getByText("Туннель проверен · kill switch не подтверждён"),
   ).toBeVisible();
   await page.getByRole("button", { name: "Отключить", exact: true }).click();
   await expect(page.getByText("VPN сейчас не защищает трафик")).toBeVisible();
   await page.getByRole("button", { name: "Подключить", exact: true }).click();
+  await finishConnect();
   await expect(
     page.getByRole("button", { name: "Отключить", exact: true }),
   ).toBeEnabled();

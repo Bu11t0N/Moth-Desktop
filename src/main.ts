@@ -1,16 +1,19 @@
 import {proxyHtml,bindProxy} from "./proxy";
 import {autostartHtml,bindAutostart} from "./autostart";
 import {diagnosticsHtml,bindDiagnostics} from "./diagnostics";
+import { developerHtml, bindDeveloper } from "./developer";
+import { invoke } from "@tauri-apps/api/core";
 import {aboutHtml,bindAbout} from "./about";
 import {trafficHtml,bindTraffic} from "./traffic";
 import {guardHtml,guardBanner,bindGuard,refreshGuard,guardEnabled,guardVerified,guardKnownOff} from "./guard";
 import { applyPreferences, observeLocalization, currentLanguage } from "./preferences";
 import { networkSettingsHtml, bindNetworkSettings } from "./settings";
+import { bindExperience, experienceHtml, experiencePreferences, syncTrayPreferences, watchSystemAppearance } from "./experience";
 import { backupHtml, bindBackup } from "./backup";
 import { bindClash, clashDialog, clashPanel, tryOpenClashPreview } from "./clash";
 import { libraryHtml, bindLibrary, importReviewDialogs } from "./library";
 import { providerReminders, providerSettings } from "./provider";
-import { bindServerList, clearMeasurement } from "./serverList";
+import { bindServerList, clearMeasurement, recentlyMeasuredServer } from "./serverList";
 import { bindServerActions } from "./serverActions";
 import { bindServerImport } from "./serverImport";
 import { isClientLink } from "./clientLinks";
@@ -32,6 +35,7 @@ import {
 const app = document.querySelector<HTMLDivElement>("#app")!;
 observeLocalization(app);
 let state: Snapshot = structuredClone(empty);
+watchSystemAppearance(() => state.settings, refreshView);
 let page: "home" | "servers" | "settings" | "activity" | "diagnostics" | "updates" | "about" = "home";
 let busy = false;
 let error = "";
@@ -182,11 +186,11 @@ function render() {
         : page === "servers"
           ? libraryHtml(state, {busy, active, icon:icon("servers")}) + clashPanel(state, active, vpn.ownedByCaller)
           : page === "activity" ? trafficHtml()
-          : page === "diagnostics" ? `${diagnosticsHtml()}<article class="settings-card"><h2>Служба VPN</h2><div class="setting"><span>Системный VPN</span><strong>${state.capabilities.systemTunnel && serviceAvailable && serviceHealth?.protocol === 2 && serviceHealth.systemTunnel && serviceHealth.engines.length > 0 && serviceHealth.engines.every((e) => e.available) ? "Доступен через службу" : "Не подтверждён"}</strong></div><p class="muted" role="status" aria-label="Состояние службы">${escapeHtml(serviceMessage)}</p>${serviceHealth ? `<div class="setting"><span>Протокол управления</span><strong>${serviceHealth.protocol === 2 ? "Совместим · IPC 2" : "Несовместим"}</strong></div>${serviceHealth.engines.map((e) => `<div class="setting"><span>Ядро службы: ${escapeHtml(e.name)}</span><strong>${escapeHtml(e.version)} · ${e.available ? "Проверено" : "Недоступно"}</strong></div>`).join("")}` : ""}<button class="button subtle service-refresh" ${serviceChecking ? "disabled" : ""}>${serviceChecking ? "Проверяем…" : "Проверить связь со службой"}</button><p class="muted">Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.4.1). ${installationHint}</p></article>`
+          : page === "diagnostics" ? `${diagnosticsHtml()}${developerHtml()}<article class="settings-card"><h2>Служба VPN</h2><div class="setting"><span>Системный VPN</span><strong>${state.capabilities.systemTunnel && serviceAvailable && serviceHealth?.protocol === 2 && serviceHealth.systemTunnel && serviceHealth.engines.length > 0 && serviceHealth.engines.every((e) => e.available) ? "Доступен через службу" : "Не подтверждён"}</strong></div><p class="muted" role="status" aria-label="Состояние службы">${escapeHtml(serviceMessage)}</p>${serviceHealth ? `<div class="setting"><span>Протокол управления</span><strong>${serviceHealth.protocol === 2 ? "Совместим · IPC 2" : "Несовместим"}</strong></div>${serviceHealth.engines.map((e) => `<div class="setting"><span>Ядро службы: ${escapeHtml(e.name)}</span><strong>${escapeHtml(e.version)} · ${e.available ? "Проверено" : "Недоступно"}</strong></div>`).join("")}` : ""}<button class="button subtle service-refresh" ${serviceChecking ? "disabled" : ""}>${serviceChecking ? "Проверяем…" : "Проверить связь со службой"}</button><p class="muted">Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.4.1). ${installationHint}</p></article>`
           : page === "updates" ? `<div class="page-heading"><div><p class="eyebrow">MOTH DESKTOP</p><h1>${t("Обновления", "Updates")}</h1></div></div><div data-updates></div>`
           : page === "about" ? aboutHtml(state)
           : `<div class="page-heading"><div><p class="eyebrow">ПАРАМЕТРЫ</p><h1>Настройки</h1><p class="muted">Соединение, защита и поведение приложения</p></div></div>
-      ${autostartHtml()}${proxyHtml(state)}${guardHtml()}${providerSettings(state)}${networkSettingsHtml(state)}${backupHtml()}`
+      ${experienceHtml(state.settings)}${autostartHtml()}${proxyHtml(state)}${guardHtml()}${providerSettings(state)}${networkSettingsHtml(state)}${backupHtml()}`
     }
     </section><footer><span>MOTH · OPEN SOURCE</span><button class="button subtle app-quit" ${native ? "" : "disabled"}>${guardEnabled()?"Выйти, сохранить блокировку":"Выйти"}</button></footer></main></div>
     <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><p class="eyebrow">ИМПОРТ</p><h2>Добавить серверы</h2></div><button type="button" class="close" aria-label="Закрыть">×</button></div><label for="server-links">Ссылки серверов</label><textarea id="server-links" required rows="6" autocomplete="off" spellcheck="false" placeholder="vless://… или trojan://…"></textarea><p class="dialog-help">По одной ссылке на строку, Base64-список, Clash YAML или поддерживаемый JSON. Для URL провайдера используйте «Добавить подписку».</p><p class="dialog-help">Ссылки Moth, v2rayNG, Happ, Hiddify и sing-box откроются для подтверждения.</p><p id="import-error" class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button subtle close">Отмена</button><button class="button" type="submit">Импортировать</button></div></form></dialog>
@@ -199,10 +203,12 @@ function render() {
     updateVpnMessage();
     render();
   });
+  bindExperience(app, state.settings, render);
   bindNetworkSettings(app,state,(next)=>{state=next;render();},render);
   bindGuard(app,render);
   bindTraffic(app);
   bindDiagnostics(app);
+  bindDeveloper(app);
   bindAbout(app);
   bindAutostart(app);
   bindProxy(app,(next)=>{state=next;render();});
@@ -275,6 +281,12 @@ function render() {
       error = "";
       render();
       try {
+        const chosen = !active ? recentlyMeasuredServer(state) : undefined;
+        if (chosen && chosen !== state.selected) {
+          const selected = await call("select_server", { id: chosen, automatic: true });
+          if (operation !== vpnOperation) return;
+          state = selected;
+        }
         const next = await tunnel(
           active ? "disconnect_vpn" : "connect_vpn",
           active ? undefined : state.selected || undefined,
@@ -370,10 +382,12 @@ async function run(command: string, args: Record<string, unknown>) {
 void startUpdater().then(() => {
 render();
 if (updateMonitor) return;
+if (native && experiencePreferences().logLevel !== "INFO") void invoke("set_diagnostic_level", {level:experiencePreferences().logLevel}).catch(()=>{});
 void refreshVpn();
 return call("get_snapshot")
   .then((next) => {
     state = next;
+    syncTrayPreferences(state.settings);
     render();
   })
   .catch((e) => {

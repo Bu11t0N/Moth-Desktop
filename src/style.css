@@ -865,3 +865,19 @@ input:focus-visible, select:focus-visible {outline: 2px solid currentColor; outl
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {animation: none !important; transition: none !important}
 }
+
+[data-large-titles="true"] .page-heading { min-block-size: clamp(4rem, var(--title-height, 20vh), 9rem); }
+@media (max-height: 640px) {
+  [data-large-titles="true"] .page-heading { min-block-size: clamp(3rem, var(--title-height, 20vh), 5rem); }
+}
+.experience-form [hidden] { display: none; }
+.probe-result summary { cursor: pointer; }
+:root[data-theme=amoled] { color-scheme: dark; --surface: #080808; --border: #414141; }
+[data-theme=amoled] .progress-card, [data-theme=amoled] .update-card { color: #fafafa; background: #000; border-color: #363636; }
+
+.usage-chart { display:flex; gap:0.25rem; overflow-x:auto; padding:.25rem 0; }
+.usage-chart button { min-width:3rem; padding:.25rem; display:grid; }
+.usage-chart meter { width:100%; min-width:2rem; }
+.usage-chart button[aria-pressed=true] { border-color:#83bd91; }
+.day-down { accent-color:#77ad85; }
+.day-up { accent-color:#809ed2; }

@@ -1,3 +1,3 @@
-QR transfer, profile editing, subscription changes, server group checks and per-app connections. With automatic recovery off, failed health checks no longer stop a working tunnel. Some Android profiles remain unsupported. Back up your library before upgrading.
+Android backup import with preview and undo, per-source subscription schedules, separate server and tunnel checks, and desktop traffic and appearance settings. Back up your library before upgrading.
 
-Перенос по QR-коду, редактор профилей, история изменений подписок, проверка групп и соединения по приложениям. При выключенном автовосстановлении сбой проверки больше не разрывает работающий туннель. Часть профилей Android пока не поддерживается. Перед обновлением сохраните резервную копию.
+Импорт бэкапов Android с предпросмотром и отменой, расписание подписок, раздельные проверки серверов и туннеля, статистика трафика и настройки оформления. Перед обновлением сохраните резервную копию.

@@ -101,9 +101,12 @@ impl ServiceClient {
         )
         .await
         .map_err(|_| IpcError::Timeout)??;
-        let response: Response = timeout(Duration::from_secs(30), crate::read_frame(&mut pipe))
-            .await
-            .map_err(|_| IpcError::Timeout)??;
+        let response: Response = timeout(
+            crate::response_timeout(&request.command),
+            crate::read_frame(&mut pipe),
+        )
+        .await
+        .map_err(|_| IpcError::Timeout)??;
         crate::validate_response(&request, &response)?;
         Ok(response)
     }

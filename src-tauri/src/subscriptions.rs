@@ -3,7 +3,7 @@
 use crate::{mutate, AppState, Snapshot};
 use moth_core::{
     ProviderMetadata, ProviderPreferences, Quota, Subscription, SubscriptionIdentity,
-    SubscriptionInput,
+    SubscriptionInput, SubscriptionRefreshSetting,
 };
 use moth_ipc::ErrorCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,13 +28,37 @@ pub fn save_subscription(
     input: SubscriptionInput,
     state: tauri::State<AppState>,
 ) -> Result<Snapshot, String> {
+    let _gate = lock_refresh(&state)?;
     mutate(&state, |library| {
         library.put_subscription(input).map_err(str::to_owned)?;
         library.validate().map_err(str::to_owned)
     })
 }
+pub(crate) fn lock_refresh(
+    state: &AppState,
+) -> Result<tokio::sync::MutexGuard<'_, ()>, &'static str> {
+    state
+        .subscription_gate
+        .try_lock()
+        .map_err(|_| "Другое обновление подписки ещё выполняется")
+}
+
+#[tauri::command]
+pub fn save_subscription_plan(
+    changes: Vec<SubscriptionRefreshSetting>,
+    state: tauri::State<AppState>,
+) -> Result<Snapshot, String> {
+    let _gate = lock_refresh(&state)?;
+    mutate(&state, |library| {
+        library
+            .set_subscription_refresh(&changes)
+            .map_err(str::to_owned)
+    })
+}
+
 #[tauri::command]
 pub fn delete_subscription(id: Uuid, state: tauri::State<AppState>) -> Result<Snapshot, String> {
+    let _gate = lock_refresh(&state)?;
     mutate(&state, |library| {
         library.remove_subscription(id).map_err(str::to_owned)
     })
@@ -64,6 +88,7 @@ pub fn save_provider_preferences(
     reset_hwid: bool,
     state: tauri::State<AppState>,
 ) -> Result<Snapshot, String> {
+    let _gate = lock_refresh(&state)?;
     mutate(&state, |library| {
         if reset_hwid {
             input.custom_hwid.clear();
@@ -78,11 +103,71 @@ pub fn save_provider_preferences(
     })
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct ResponseNames {
+    headers: Vec<&'static str>,
+    fields: Vec<&'static str>,
+}
+
+#[derive(Default)]
+pub struct ResponseJournal(std::sync::Mutex<std::collections::VecDeque<(Uuid, ResponseNames)>>);
+impl ResponseJournal {
+    fn record(&self, id: Uuid, names: ResponseNames) {
+        if let Ok(mut entries) = self.0.lock() {
+            entries.retain(|(existing, _)| *existing != id);
+            entries.push_front((id, names));
+            entries.truncate(128);
+        }
+    }
+    fn get(&self, id: Uuid) -> Option<ResponseNames> {
+        self.0
+            .lock()
+            .ok()?
+            .iter()
+            .find(|(existing, _)| *existing == id)
+            .map(|(_, names)| names.clone())
+    }
+}
+fn response_names(headers: &reqwest::header::HeaderMap, body: &str) -> ResponseNames {
+    // Record canonical application-supported names, not arbitrary names controlled by the server.
+    const EXTRA: [&str; 4] = [
+        "subscription-userinfo",
+        "profile-title",
+        "profile-update-interval",
+        "content-type",
+    ];
+    let catalog = ProviderMetadata::HEADERS.into_iter().chain(EXTRA);
+    let known_headers = catalog.filter(|name| headers.contains_key(*name)).collect();
+    let mut fields = Vec::new();
+    for line in body.lines().take(128) {
+        let Some((key, _value)) = line
+            .trim()
+            .strip_prefix('#')
+            .and_then(|line| line.split_once(':'))
+        else {
+            continue;
+        };
+        if let Some(name) = ProviderMetadata::HEADERS
+            .into_iter()
+            .find(|name| key.trim().eq_ignore_ascii_case(name))
+        {
+            if !fields.contains(&name) {
+                fields.push(name);
+            }
+        }
+    }
+    ResponseNames {
+        headers: known_headers,
+        fields,
+    }
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderDetails {
     announcement: String,
     history: Vec<moth_core::SubscriptionChange>,
+    response_names: Option<ResponseNames>,
     links: Vec<(&'static str, String)>,
     logo: bool,
 }
@@ -110,6 +195,7 @@ pub fn provider_details(
     Ok(ProviderDetails {
         announcement: provider.announcement.clone(),
         history: source.history.clone(),
+        response_names: state.response_names.get(id),
         links: links(provider)
             .into_iter()
             .filter_map(|(name, raw)| {
@@ -285,10 +371,10 @@ async fn download(
     source: &Subscription,
     device: &SubscriptionIdentity,
     proxy: Option<moth_ipc::DownloadProxy>,
-) -> Result<(moth_core::ServerList, Quota), String> {
-    let (document, quota) = download_document(source, device, proxy).await?;
+) -> Result<(moth_core::ServerList, Quota, ResponseNames), String> {
+    let (document, quota, names) = download_document_with_names(source, device, proxy).await?;
     let profiles = moth_core::import_server_list(&document).map_err(|e| e.to_string())?;
-    Ok((profiles, quota))
+    Ok((profiles, quota, names))
 }
 
 pub(crate) async fn download_document(
@@ -296,6 +382,15 @@ pub(crate) async fn download_document(
     device: &SubscriptionIdentity,
     proxy: Option<moth_ipc::DownloadProxy>,
 ) -> Result<(zeroize::Zeroizing<String>, Quota), String> {
+    let (text, quota, _) = download_document_with_names(source, device, proxy).await?;
+    Ok((text, quota))
+}
+
+async fn download_document_with_names(
+    source: &Subscription,
+    device: &SubscriptionIdentity,
+    proxy: Option<moth_ipc::DownloadProxy>,
+) -> Result<(zeroize::Zeroizing<String>, Quota, ResponseNames), String> {
     let mut destination =
         moth_core::subscription_url(&source.url, source.allow_http).map_err(str::to_owned)?;
     let mut builder = reqwest::Client::builder()
@@ -376,31 +471,40 @@ pub(crate) async fn download_document(
         }
         let text = String::from_utf8(body).map_err(|_| "Ответ подписки должен быть в UTF-8")?;
         quota.provider = ProviderMetadata::parse(&provider_headers, &text, &source.url);
-        return Ok((zeroize::Zeroizing::new(text), quota));
+        let names = response_names(response.headers(), &text);
+        return Ok((zeroize::Zeroizing::new(text), quota, names));
     }
     Err("Слишком много перенаправлений".into())
 }
 
 #[tauri::command]
 pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Snapshot, String> {
-    let clash = app
-        .state::<AppState>()
-        .library
-        .lock()
-        .map_err(|_| "Хранилище недоступно")?
-        .clash_policies
-        .iter()
-        .find(|p| p.subscription == Some(id))
-        .map(|p| p.id);
+    refresh(id, app, false).await
+}
+
+async fn refresh(id: Uuid, app: tauri::AppHandle, scheduled: bool) -> Result<Snapshot, String> {
+    let state = app.state::<AppState>();
+    let gate = lock_refresh(&state)?;
+    let clash = {
+        let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
+        let source = library
+            .subscriptions
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or("Подписка не найдена")?;
+        if scheduled && !source.refresh_due(now()) {
+            return Ok(crate::snapshot(&library, &state.engine_status));
+        }
+        library
+            .clash_policies
+            .iter()
+            .find(|p| p.subscription == Some(id))
+            .map(|p| p.id)
+    };
     if let Some(policy) = clash {
-        return crate::clash::refresh(policy, true, app).await;
+        return crate::clash::refresh_under_gate(policy, true, &app, &gate).await;
     }
     crate::diagnostics::record(&app, crate::diagnostics::Code::SubscriptionStarted);
-    let state = app.state::<AppState>();
-    let _gate = state
-        .subscription_gate
-        .try_lock()
-        .map_err(|_| "Другое обновление подписки ещё выполняется")?;
     let handle = app.clone();
     let (source, device) = tauri::async_runtime::spawn_blocking(move || {
         let state = handle.state::<AppState>();
@@ -438,6 +542,7 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let mut failure = outcome.as_ref().err().cloned();
+        let mut names = None;
         let snapshot = mutate(&state, |library| {
             if !library
                 .subscriptions
@@ -447,12 +552,13 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
                 return Err("Подписка изменилась во время обновления".into());
             }
             match outcome {
-                Ok((profiles, quota)) => {
+                Ok((profiles, quota, observed)) => {
                     let mut candidate = library.clone();
                     match candidate.apply_server_list(id, source.generation, profiles, quota, now())
                     {
                         Ok(()) => {
                             *library = candidate;
+                            names = Some(observed);
                             Ok(())
                         }
                         Err(error) => {
@@ -478,6 +584,9 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
                 }
             }
         })?;
+        if let Some(names) = names {
+            state.response_names.record(id, names);
+        }
         let _ = app.emit("moth-library-changed", ());
         let reason = FAILURES
             .iter()
@@ -511,6 +620,7 @@ pub fn schedule(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
+            let checked_at = now();
             let due = {
                 let state = app.state::<AppState>();
                 state
@@ -520,20 +630,14 @@ pub fn schedule(app: tauri::AppHandle) {
                         library
                             .subscriptions
                             .iter()
-                            .filter(|s| {
-                                s.refresh_hours > 0
-                                    && now().saturating_sub(
-                                        s.last_success.or(s.last_attempt).unwrap_or(0),
-                                    ) >= u64::from(s.refresh_hours) * 3600
-                                    && now().saturating_sub(s.last_attempt.unwrap_or(0)) >= 300
-                            })
+                            .filter(|s| s.refresh_due(checked_at))
                             .map(|s| s.id)
                             .collect::<Vec<_>>()
                     })
                     .unwrap_or_default()
             };
             for id in due {
-                let _ = refresh_subscription(id, app.clone()).await;
+                let _ = refresh(id, app.clone(), true).await;
             }
             crate::clash::refresh_due(&app).await;
         }
@@ -543,6 +647,34 @@ pub fn schedule(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn vpn_only_refuses_to_make_a_request_without_the_owned_channel() {
+        let mut library = moth_core::Library::default();
+        library
+            .put_subscription(SubscriptionInput {
+                id: None,
+                name: "Fixture".into(),
+                url: "https://provider.invalid/sub.secret.test".into(),
+                user_agent: String::new(),
+                send_hwid: false,
+                send_device_info: false,
+                refresh_hours: 2,
+                vpn_only: true,
+                allow_http: false,
+            })
+            .unwrap();
+        let error = download_document(
+            &library.subscriptions[0],
+            &library.subscription_identity(provider_defaults().clone()),
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(error.starts_with("VPN-only:"));
+        assert!(!error.contains("sub.secret.test"));
+    }
+
     #[test]
     fn redirect_never_downgrades_even_with_explicit_initial_http() {
         let initial = url::Url::parse("http://provider.invalid/sub").unwrap();
@@ -610,7 +742,7 @@ mod tests {
         ] {
             let result = download(&make(case, consent), device, None).await;
             assert!(result.is_ok(), "synthetic provider request failed");
-            let (profiles, quota) = result.unwrap();
+            let (profiles, quota, _) = result.unwrap();
             assert_eq!(profiles.profiles.len(), count);
             assert_eq!(profiles.rejected, usize::from(case == "partial"));
             assert!(quota.used_bytes == Some(30) && quota.total_bytes == Some(100));
@@ -631,5 +763,28 @@ mod tests {
             download(&source, device, None).await.is_err(),
             "VPN-only must not fall back when no owned tunnel exists"
         );
+    }
+}
+
+#[cfg(test)]
+mod response_name_tests {
+    use super::*;
+    #[test]
+    fn only_known_names_survive_and_no_values_are_retained() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "announce",
+            reqwest::header::HeaderValue::from_static("PRIVATE-VALUE"),
+        );
+        headers.insert(
+            "x-private-token",
+            reqwest::header::HeaderValue::from_static("PRIVATE-VALUE"),
+        );
+        let names = response_names(&headers, "# SUPPORT-URL: https://example.invalid/?access=PRIVATE-VALUE\n# x-private-token: PRIVATE-VALUE");
+        assert_eq!(names.headers, ["announce"]);
+        assert_eq!(names.fields, ["support-url"]);
+        let saved = serde_json::to_string(&names).unwrap();
+        assert!(!saved.contains("PRIVATE-VALUE"));
+        assert!(!saved.contains("x-private-token"));
     }
 }

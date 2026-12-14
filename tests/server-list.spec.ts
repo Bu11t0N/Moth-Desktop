@@ -11,6 +11,7 @@ async function open(page: Page, lang = "ru", connected = false) {
       };
       w.isTauri = true;
       w.requests = [];
+      localStorage.setItem("moth.experience.v1", JSON.stringify({ detailedIcons: true }));
       const profiles = ["Local", "Stockholm", "Helsinki", "Old"].map(
         (name, i) => ({
           id: String(i),
@@ -170,13 +171,11 @@ test("group checks include hidden failures but never disconnect the VPN", async 
   await open(page, "en", true);
   await expect(page.locator("[data-probe-auto]")).toBeDisabled();
   await page.locator('[data-probe-group="north"]').click();
-  await expect(page.locator('[data-server-id="1"] .probe-result')).toHaveText(
-    "TLS error",
-  );
+  await page.locator('[data-server-id="1"] .probe-result summary').click();
+  await expect(page.locator('[data-server-id="1"] .probe-result span')).toHaveText("TLS error");
   await page.locator('[data-probe="3"]').click();
-  await expect(page.locator('[data-server-id="3"] .probe-result')).toHaveText(
-    "Engine unavailable",
-  );
+  await page.locator('[data-server-id="3"] .probe-result summary').click();
+  await expect(page.locator('[data-server-id="3"] .probe-result span')).toHaveText("Engine unavailable");
   await page.locator("#hide-unavailable").check();
   await expect(page.locator(".server-row")).toHaveCount(3);
   await page.locator('[data-probe-group="north"]').click();

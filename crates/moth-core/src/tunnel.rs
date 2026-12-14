@@ -54,7 +54,17 @@ pub fn sing_box_tun_policy(
         rules.push(json!({"ip_version":6,"action":"reject"}));
     }
     if !settings.split_apps.is_empty() {
-        rules.push(json!({"process_path":settings.split_apps,"invert":settings.split_mode==SplitMode::Only,"action":"route","outbound":"direct"}));
+        rules.push(match settings.split_mode {
+            SplitMode::Bypass => {
+                json!({"process_path":settings.split_apps,"action":"route","outbound":"direct"})
+            }
+            // Inverting a path alone also matches sockets whose owner could
+            // not be identified. Only send known unselected processes direct.
+            SplitMode::Only => json!({"type":"logical","mode":"and","rules":[
+                {"process_path_regex":[".+"]},
+                {"process_path":settings.split_apps,"invert":true}
+            ],"action":"route","outbound":"direct"}),
+        });
     }
     for rule in settings.rules.iter().filter(|r| r.enabled) {
         let key = match rule.kind {

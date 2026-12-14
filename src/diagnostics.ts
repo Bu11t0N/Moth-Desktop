@@ -15,6 +15,8 @@ type Snapshot = { version: string; platform: string; events: Event[] };
 type Labels = Record<string, [string, string]>;
 const t = (ru: string, en: string) => (currentLanguage() === "en" ? en : ru);
 const levels: Labels = {
+  debug: ["Отладка", "Debug"],
+  verbose: ["Подробно", "Verbose"],
   info: ["Информация", "Info"],
   warning: ["Предупреждения", "Warnings"],
   error: ["Ошибки", "Errors"],
@@ -65,6 +67,8 @@ const reasons: Labels = {
   unsupported: ["Не поддерживается", "Unsupported"],
 };
 const messages: Labels = {
+  serviceSample: ["Ответ службы получен", "Service status sampled"],
+  counterSample: ["Счётчики подключения получены", "Connection counters observed"],
   autostartEnabled: [
     "Запись автозапуска включена",
     "Startup registration enabled",
