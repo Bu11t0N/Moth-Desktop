@@ -6,7 +6,7 @@ Moth Desktop — клиент [Мотылька](https://github.com/Bu11t0N/Moth
 и Ubuntu. Можно включить системный VPN или настроить отдельные приложения
 на локальный HTTP/SOCKS-прокси. Нужен свой сервер или подписка.
 
-[Установщик Windows x64](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.2/Moth-0.4.2-windows-x64-setup.exe) · [Пакет Ubuntu 24.04 x64](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.2/Moth-0.4.2-linux-x64.deb) · [Все файлы и контрольные суммы](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.2)
+[Установщик Windows x64](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.2/Moth-0.4.2-windows-x64-setup.exe) · [Пакет Ubuntu 24.04 x64 (0.4.1)](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-linux-x64.deb) · [Все файлы и контрольные суммы](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.2)
 
 ## Что нового в 0.4.2
 
@@ -19,6 +19,9 @@ Moth Desktop — клиент [Мотылька](https://github.com/Bu11t0N/Moth
 
 ## Установка и обновление
 
+Версия 0.4.2 вышла только для Windows. Скачайте установщик с GitHub:
+эта версия не доставляется через встроенное обновление. Для Ubuntu остаётся 0.4.1.
+
 Перед обновлением сохраните резервную копию библиотеки с паролем, отключите
 VPN и завершите Moth через значок в трее. Удалять прежний профиль не нужно.
 
@@ -29,7 +32,7 @@ VPN и завершите Moth через значок в трее. Удалят
   исполняемый файл интерфейса. ZIP предназначен для [ручной установки службы](docs/SERVICE.md).
   Для встроенных обновлений нужен полный установщик.
 - **Ubuntu 24.04 x64.** В папке загрузки выполните
-  `sudo apt install ./Moth-0.4.2-linux-x64.deb`. Запустите Moth Desktop из
+  `sudo apt install ./Moth-0.4.1-linux-x64.deb`. Запустите Moth Desktop из
   меню приложений. Нужны systemd, systemd-resolved и разблокированная связка
   ключей Secret Service с паролем. [Подробности для Linux](docs/LINUX.md).
 

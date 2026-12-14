@@ -22,20 +22,24 @@ def main():
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
 
+    windows_only = os.environ.get("WINDOWS_ONLY") == "true"
     accepted = get("/actions/runs/" + run)
-    if accepted["head_sha"] != revision or accepted["path"] != ".github/workflows/checks.yml" or accepted["status"] != "completed" or accepted["conclusion"] != "success":
+    if accepted["head_sha"] != revision or accepted["path"] != ".github/workflows/checks.yml" or accepted["status"] != "completed" or (not windows_only and accepted["conclusion"] != "success"):
         raise RuntimeError("The exact release revision has not passed Desktop checks")
     jobs = get("/actions/runs/" + run + "/jobs?filter=latest&per_page=100")["jobs"]
     required = {"windows", "windows-installer", "linux-core", "signed-updates-windows", "signed-updates-linux"}
-    if {job["name"] for job in jobs if job["conclusion"] == "success"} != required:
-        raise RuntimeError("All five native acceptance jobs must pass")
+    if windows_only:
+        required -= {"linux-core", "signed-updates-linux"}
+    successful = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    if not required.issubset(successful):
+        raise RuntimeError("Every selected platform acceptance job must pass")
     root = Path(__file__).resolve().parent.parent
     version = json.loads((root / "package.json").read_text())["version"]
     if not version or any(part == "" or not part.isdecimal() for part in version.split(".")) or len(version.split(".")) != 3:
         raise RuntimeError("Invalid release version")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("version=" + version + "\nrevision=" + revision + "\n")
-    print("All native checks passed for the exact source revision.")
+    print("All selected native checks passed for the exact source revision.")
 
 
 if __name__ == "__main__":

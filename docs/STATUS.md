@@ -2,7 +2,7 @@
 
 ## 0.4.2
 
-See the [changelog](../CHANGELOG.md) and [Android settings coverage](desktop-settings-042.md). Desktop does not yet support every Android setting or provider. Release assets require the Windows and Linux acceptance jobs and the signed release workflow below.
+See the [changelog](../CHANGELOG.md) and [Android settings coverage](desktop-settings-042.md). Desktop does not yet support every Android setting or provider. This release is Windows-only and manually installed; Ubuntu remains on 0.4.1. The signed release workflow requires all Windows acceptance jobs.
 
 ## 0.4.0
 

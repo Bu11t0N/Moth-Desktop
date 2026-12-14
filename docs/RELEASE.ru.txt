@@ -21,7 +21,8 @@ Mobile data profiles and VPN tethering are not included. Some Android profiles a
 Мобильные профили и раздача VPN не перенесены. Часть профилей и настроек Android пока не поддерживается.
 
 Windows x64: Moth-0.4.2-windows-x64-setup.exe
-Ubuntu 24.04 x64: sudo apt install ./Moth-0.4.2-linux-x64.deb
+This release is Windows-only and must be installed manually. Ubuntu remains on 0.4.1.
+Этот выпуск только для Windows и устанавливается вручную. Для Ubuntu остаётся 0.4.1.
 
 Before upgrading, back up your library, disconnect, and quit Moth from the tray. Check manual downloads against SHA256SUMS. Update signatures are not Windows Authenticode.
 

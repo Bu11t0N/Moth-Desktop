@@ -6,6 +6,10 @@ on:
         description: Successful Desktop checks run for the exact main revision
         required: true
         type: string
+      windows_only:
+        description: Publish only Windows installers for manual update
+        type: boolean
+        default: false
       publish:
         description: Publish the verified assets and create the version tag
         type: boolean
@@ -34,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ACCEPTED_RUN: ${{ inputs.accepted_run }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         run: python scripts/release-gate.py "$env:ACCEPTED_RUN"
       - run: npm ci
       - run: python scripts/license-notices.py
@@ -42,17 +47,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACCEPTED_RUN: ${{ inputs.accepted_run }}
           VERSION: ${{ steps.gate.outputs.version }}
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory release | Out-Null
-          foreach ($suffix in @('windows-x64','windows-x64-installer','linux-x64')) {
+          $suffixes = @('windows-x64','windows-x64-installer')
+          if ($env:WINDOWS_ONLY -ne 'true') { $suffixes += 'linux-x64' }
+          foreach ($suffix in $suffixes) {
             gh run download $env:ACCEPTED_RUN --repo Bu11t0N/Moth-Desktop --name "Moth-$env:VERSION-$suffix" --dir release
             if ($LASTEXITCODE -ne 0) { throw 'Accepted artifact download failed.' }
           }
           Get-ChildItem release -Filter '*.sha256' | Remove-Item
-          if (@(Get-ChildItem release -File).Count -ne 3) { throw 'Unexpected release artifact set.' }
+          if (@(Get-ChildItem release -File).Count -ne $suffixes.Count) { throw 'Unexpected release artifact set.' }
       - name: Sign packages and metadata without logging signer material
         env:
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MOTH_UPDATER_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.MOTH_UPDATER_KEY_PASSWORD }}
         shell: pwsh
@@ -60,6 +69,8 @@ jobs:
           node scripts/sign-release.cjs release *> $null
           if ($LASTEXITCODE -ne 0) { throw 'Release signing failed; signer output is intentionally suppressed.' }
       - run: cargo run -p moth-update --example verify_release --locked -- release
+        env:
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
       - uses: actions/upload-artifact@v4
         with:
           name: signed-desktop-release
@@ -78,6 +89,8 @@ jobs:
       - run: sha256sum --check SHA256SUMS
         working-directory: release
       - run: cargo run -p moth-update --example verify_release --locked -- release
+        env:
+          WINDOWS_ONLY: ${{ inputs.windows_only }}
   publish:
     if: inputs.publish
     needs: [sign, verify-linux]

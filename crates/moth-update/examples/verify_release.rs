@@ -9,15 +9,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.next().is_some() {
         return Err("unexpected argument".into());
     }
-    let update = moth_update::VerifiedUpdate::from_signed(
-        &fs::read(directory.join("moth-update.json"))?,
-        &fs::read_to_string(directory.join("moth-update.json.sig"))?,
-        "0.0.0",
-    )?;
-    if update.version() != env!("CARGO_PKG_VERSION") {
-        return Err("signed metadata and source versions differ".into());
+    let version = env!("CARGO_PKG_VERSION");
+    let windows_only = std::env::var("WINDOWS_ONLY").as_deref() == Ok("true");
+    let mut suffixes = vec!["windows-x64.zip", "windows-x64-setup.exe"];
+    if windows_only {
+        for name in [
+            "moth-update.json".to_owned(),
+            "moth-update.json.sig".to_owned(),
+            format!("Moth-{version}-linux-x64.deb"),
+            format!("Moth-{version}-linux-x64.deb.sig"),
+        ] {
+            if directory.join(name).try_exists()? {
+                return Err("unexpected updater metadata or Linux package".into());
+            }
+        }
+    } else {
+        let update = moth_update::VerifiedUpdate::from_signed(
+            &fs::read(directory.join("moth-update.json"))?,
+            &fs::read_to_string(directory.join("moth-update.json.sig"))?,
+            "0.0.0",
+        )?;
+        if update.version() != version {
+            return Err("signed metadata and source versions differ".into());
+        }
+        update.verify_package(&directory.join(update.summary()?.file))?;
+        suffixes.push("linux-x64.deb");
     }
-    update.verify_package(&directory.join(update.summary()?.file))?;
     let encoded = STANDARD.decode(include_str!("../../../packaging/updater.pub").trim())?;
     let key = PublicKey::from_base64(
         std::str::from_utf8(&encoded)?
@@ -25,12 +42,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .nth(1)
             .ok_or("invalid public key")?,
     )?;
-    for suffix in ["windows-x64.zip", "windows-x64-setup.exe", "linux-x64.deb"] {
-        let name = format!("Moth-{}-{suffix}", update.version());
+    for suffix in suffixes {
+        let name = format!("Moth-{version}-{suffix}");
         let encoded =
             STANDARD.decode(fs::read_to_string(directory.join(name.clone() + ".sig"))?.trim())?;
         let signature = Signature::decode(std::str::from_utf8(&encoded)?)?;
-        let expected = format!("version:{}", update.version());
+        let expected = format!("version:{version}");
         let fields: Vec<_> = signature
             .trusted_comment()
             .split('\t')
