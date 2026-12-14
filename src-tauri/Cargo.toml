@@ -19,7 +19,7 @@ moth-platform = { path = "../crates/moth-platform" }
 moth-engine = { path = "../crates/moth-engine" }
 moth-ipc = {path="../crates/moth-ipc"}
 moth-update = {path="../crates/moth-update"}
-tokio = {version="1",features= ["sync", "time"] }
+tokio = {version="1",features= ["sync", "time", "macros"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"

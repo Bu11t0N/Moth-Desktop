@@ -603,6 +603,7 @@ fn main() {
             updater::update_status,
             updater::check_updates,
             updater::download_update,
+            updater::cancel_update,
             updater::install_update,
             updater::restart_updated_app
         ])

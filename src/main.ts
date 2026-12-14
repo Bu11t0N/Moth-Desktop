@@ -16,7 +16,7 @@ import { bindServerImport } from "./serverImport";
 import { isClientLink } from "./clientLinks";
 import "./style.css";
 import { listen } from "@tauri-apps/api/event";
-import { updateMonitor, updateCard, bindUpdates, startUpdater } from "./updater";
+import { updateMonitor, bindUpdates, startUpdater } from "./updater";
 import {
   call,
   exitApp,
@@ -32,7 +32,7 @@ import {
 const app = document.querySelector<HTMLDivElement>("#app")!;
 observeLocalization(app);
 let state: Snapshot = structuredClone(empty);
-let page: "home" | "servers" | "settings" | "activity" | "diagnostics" | "about" = "home";
+let page: "home" | "servers" | "settings" | "activity" | "diagnostics" | "updates" | "about" = "home";
 let busy = false;
 let error = "";
 let serviceMessage = "Ещё не проверена";
@@ -54,6 +54,7 @@ let vpnMessage = native
   : "Открой настольное приложение";
 
 const icons = {
+  updates: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   diagnostics: '<path d="M4 5h16v14H4zM8 9h8M8 13h5"/>',
   about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',
   activity: '<path d="M3 18h18M4 14l5-7 5 4 6-8"/>',
@@ -109,8 +110,8 @@ function refreshView() {
 function render() {
   applyPreferences(app,state.settings);
   if (updateMonitor) {
-    app.innerHTML = `<main class="update-monitor"><h1>Moth</h1>${updateCard()}</main>`;
-    bindUpdates(app);
+    app.innerHTML = `<main class="update-monitor"><h1>Moth</h1><div data-updates></div></main>`;
+    bindUpdates(app, state.version);
     applyPreferences(app,state.settings);
     return;
   }
@@ -144,17 +145,18 @@ function render() {
           ["activity", "Статистика"],
           ["settings", "Настройки"],
           ["diagnostics", "Диагностика"],
+          ["updates", t("Обновления", "Updates")],
           ["about", "О приложении"],
         ] as const
       )
         .map(
           ([key, title]) =>
-            `<button class="nav-item ${page === key ? "active" : ""}" data-page="${key}" ${page === key ? 'aria-current="page"' : ""}>${icon(key)}${title}${key === "servers" ? `<span class="count">${state.profiles.length}</span>` : ""}</button>`,
+            `<button class="nav-item ${page === key ? "active" : ""}" data-page="${key}" ${page === key ? 'aria-current="page"' : ""}>${icon(key)}${title}${key === "servers" ? `<span class="count">${state.profiles.length}</span>` : key === "updates" ? '<span aria-hidden="true" class="version-dot" data-update-marker hidden></span>' : ""}</button>`,
         )
         .join("")}</nav>
       <div class="sidebar-bottom"><span class="version-dot"></span> Версия для разработки<small>${escapeHtml(state.version)} · ${linux ? "Linux x86_64" : "Windows x64"}</small></div>
     </aside>
-    <main><header><div class="breadcrumb">MOTH DESKTOP <span>/</span> ${page === "home" ? "ОБЗОР" : page === "servers" ? "СЕРВЕРЫ" : page === "activity" ? "СТАТИСТИКА" : page === "diagnostics" ? "ДИАГНОСТИКА" : page === "about" ? "О ПРИЛОЖЕНИИ" : "НАСТРОЙКИ"}</div><span class="build-badge">${escapeHtml(state.version)}</span></header>
+    <main><header><div class="breadcrumb">MOTH DESKTOP <span>/</span> ${page === "home" ? "ОБЗОР" : page === "servers" ? "СЕРВЕРЫ" : page === "activity" ? "СТАТИСТИКА" : page === "diagnostics" ? "ДИАГНОСТИКА" : page === "updates" ? t("ОБНОВЛЕНИЯ", "UPDATES") : page === "about" ? "О ПРИЛОЖЕНИИ" : "НАСТРОЙКИ"}</div><span class="build-badge">${escapeHtml(state.version)}</span></header>
     ${!native ? '<div class="preview-note">Просмотр интерфейса в браузере. Профили и подключение доступны только в настольном приложении.</div>' : ""}
     ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ""}
     ${guardBanner()}${page === "home" ? providerReminders(state) : ""}<section class="content">
@@ -176,6 +178,7 @@ function render() {
           ? libraryHtml(state, {busy, active, icon:icon("servers")}) + clashPanel(state, active, vpn.ownedByCaller)
           : page === "activity" ? trafficHtml()
           : page === "diagnostics" ? `${diagnosticsHtml()}<article class="settings-card"><h2>Служба VPN</h2><div class="setting"><span>Системный VPN</span><strong>${state.capabilities.systemTunnel && serviceAvailable && serviceHealth?.protocol === 2 && serviceHealth.systemTunnel && serviceHealth.engines.length > 0 && serviceHealth.engines.every((e) => e.available) ? "Доступен через службу" : "Не подтверждён"}</strong></div><p class="muted" role="status" aria-label="Состояние службы">${escapeHtml(serviceMessage)}</p>${serviceHealth ? `<div class="setting"><span>Протокол управления</span><strong>${serviceHealth.protocol === 2 ? "Совместим · IPC 2" : "Несовместим"}</strong></div>${serviceHealth.engines.map((e) => `<div class="setting"><span>Ядро службы: ${escapeHtml(e.name)}</span><strong>${escapeHtml(e.version)} · ${e.available ? "Проверено" : "Недоступно"}</strong></div>`).join("")}` : ""}<button class="button subtle service-refresh" ${serviceChecking ? "disabled" : ""}>${serviceChecking ? "Проверяем…" : "Проверить связь со службой"}</button><p class="muted">Для VPN нужна служба Moth с протоколом IPC 2 (0.3.1–0.4.0). ${installationHint}</p></article>`
+          : page === "updates" ? `<div class="page-heading"><div><p class="eyebrow">MOTH DESKTOP</p><h1>${t("Обновления", "Updates")}</h1></div></div><div data-updates></div>`
           : page === "about" ? aboutHtml(state)
           : `<div class="page-heading"><div><p class="eyebrow">ПАРАМЕТРЫ</p><h1>Настройки</h1><p class="muted">Соединение, защита и поведение приложения</p></div></div>
       ${autostartHtml()}${proxyHtml(state)}${guardHtml()}${providerSettings(state)}${networkSettingsHtml(state)}${backupHtml()}`
@@ -214,9 +217,9 @@ function render() {
     render();
   };
   if (page === "settings") {
-    app.querySelector("section")!.insertAdjacentHTML("beforeend", updateCard());
-    bindUpdates(app);
+    app.querySelector("section")!.insertAdjacentHTML("beforeend", "<div data-updates></div>");
   }
+  bindUpdates(app, state.version, page === "updates");
   const quitButton = app.querySelector<HTMLButtonElement>(".app-quit");
   if (quitButton) quitButton.onclick = async () => {
     try { await exitApp(); }
@@ -359,7 +362,7 @@ async function run(command: string, args: Record<string, unknown>) {
     render();
   }
 }
-void startUpdater(() => { if (!app.querySelector("dialog[open]")) render(); }).then(() => {
+void startUpdater().then(() => {
 render();
 if (updateMonitor) return;
 void refreshVpn();

@@ -51,6 +51,7 @@ a {
   min-height: 100vh;
 }
 .sidebar {
+  overflow-y: auto;
   width: 228px;
   flex-shrink: 0;
   background: #151618;
@@ -768,6 +769,14 @@ textarea::placeholder {
 }
 .update-monitor { max-width: 740px; margin: 48px auto; padding: 24px; }
 .update-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-card { max-width: 720px; }
+.update-card .update-package { overflow-wrap: anywhere; }
+.update-card [data-update-bytes] { font-variant-numeric: tabular-nums; }
+[data-update-marker] { margin-left: auto; flex-shrink: 0; background: currentColor; }
+[data-update-marker][hidden] { display: none; }
+@media (max-height: 680px) {
+  .sidebar nav { margin-top: 24px; gap: 5px; }
+}
 .update-card progress { width: 100%; }
 .update-card .button { margin: 6px 8px 0 0; }
 

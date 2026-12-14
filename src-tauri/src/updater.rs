@@ -23,6 +23,7 @@ struct Inner {
     status: Status,
     update: Option<VerifiedUpdate>,
     package: Option<PathBuf>,
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
 }
 #[derive(Default)]
 pub struct Updater {
@@ -34,9 +35,12 @@ pub struct Updater {
 fn status(app: &AppHandle, change: impl FnOnce(&mut Status)) {
     if let Ok(mut inner) = app.state::<Updater>().inner.lock() {
         change(&mut inner.status);
-        crate::diagnostics::update(app, &inner.status.phase);
-        let _ = app.emit("moth-update-progress", inner.status.clone());
+        publish(app, &inner.status);
     }
+}
+fn publish(app: &AppHandle, status: &Status) {
+    crate::diagnostics::update(app, &status.phase);
+    let _ = app.emit("moth-update-progress", status);
 }
 fn error(app: &AppHandle, message: String) -> String {
     status(app, |status| {
@@ -135,8 +139,104 @@ pub fn update_status(state: tauri::State<Updater>) -> Result<Status, String> {
         .map(|inner| inner.status.clone())
         .map_err(|_| "Состояние обновления недоступно".into())
 }
+impl Inner {
+    fn begin_transfer(&mut self, checking: bool) -> tokio::sync::oneshot::Receiver<()> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.cancel = Some(sender);
+        if checking {
+            // A failed refresh must not offer a stale release or installer.
+            self.update = None;
+            self.status.update = None;
+        }
+        self.status = Status {
+            phase: if checking { "checking" } else { "downloading" }.into(),
+            update: self.status.update.take(),
+            ..Default::default()
+        };
+        receiver
+    }
+
+    fn cancel_transfer(&mut self) {
+        if let Some(sender) = self.cancel.take() {
+            let _ = sender.send(());
+        }
+    }
+
+    fn finish_transfer(
+        &mut self,
+        result: Option<Result<Transfer, String>>,
+    ) -> Result<Status, String> {
+        // Cancellation may arrive during synchronous signature verification.
+        // Never publish the downloaded file as ready in that race.
+        let result = if self.cancel.take().is_some() {
+            result
+        } else {
+            None
+        };
+        match result {
+            Some(Ok(Transfer::Checked(update))) => {
+                self.status.phase = if update.is_some() {
+                    "available"
+                } else {
+                    "current"
+                }
+                .into();
+                self.update = update.map(|checked| {
+                    let (verified, summary) = *checked;
+                    self.status.update = Some(summary);
+                    verified
+                });
+            }
+            Some(Ok(Transfer::Downloaded(path))) => {
+                self.package = Some(path);
+                self.status.phase = "ready".into();
+            }
+            None => self.status.phase = "cancelled".into(),
+            Some(Err(message)) => {
+                self.status.phase = "error".into();
+                self.status.error = Some(message.clone());
+                return Err(message);
+            }
+        }
+        Ok(self.status.clone())
+    }
+}
+
+enum Transfer {
+    Checked(Option<Box<(VerifiedUpdate, UpdateSummary)>>),
+    Downloaded(PathBuf),
+}
+
+#[tauri::command]
+pub fn cancel_update(state: tauri::State<Updater>) -> Result<(), String> {
+    state
+        .inner
+        .lock()
+        .map_err(|_| "Состояние обновления недоступно")?
+        .cancel_transfer();
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn check_updates(app: AppHandle) -> Result<Status, String> {
+    transfer(app, true).await
+}
+
+#[tauri::command]
+pub async fn download_update(app: AppHandle) -> Result<Status, String> {
+    transfer(app, false).await
+}
+
+fn discard_download(path: &Path) {
+    // Only the package and UUID directory created by this process. Do not
+    // recursively clear the update cache: another job may be using it.
+    let _ = fs::remove_file(path);
+    if let Some(directory) = path.parent() {
+        let _ = fs::remove_dir(directory);
+    }
+}
+
+async fn transfer(app: AppHandle, checking: bool) -> Result<Status, String> {
     let updater = app.state::<Updater>();
     if updater.monitor.is_some() {
         return Err("Дождитесь завершения установки".into());
@@ -145,41 +245,83 @@ pub async fn check_updates(app: AppHandle) -> Result<Status, String> {
         .operation
         .try_lock()
         .map_err(|_| "Дождитесь завершения действия")?;
-    status(&app, |status| {
-        status.phase = "checking".into();
-        status.error = None
-    });
-    let route = crate::proxy::native_route(&app, false)
-        .await
-        .map_err(|e| error(&app, e))?;
-    let route = crate::proxy::reqwest_proxy(route.as_ref()).map_err(|e| error(&app, e))?;
-    match moth_update::check_with_proxy(env!("CARGO_PKG_VERSION"), route).await {
-        Ok(update) => {
-            let summary = update
-                .as_ref()
-                .map(VerifiedUpdate::summary)
-                .transpose()
-                .map_err(|e| error(&app, e.to_string()))?;
-            let mut inner = updater
-                .inner
-                .lock()
-                .map_err(|_| "Состояние обновления недоступно")?;
-            inner.update = update;
-            inner.package = None;
-            inner.status = Status {
-                phase: if summary.is_some() {
-                    "available"
-                } else {
-                    "current"
-                }
-                .into(),
-                update: summary,
-                ..Default::default()
-            };
-            Ok(inner.status.clone())
-        }
-        Err(e) => Err(error(&app, e.to_string())),
+    let (cancelled, previous, download) = {
+        let mut inner = updater
+            .inner
+            .lock()
+            .map_err(|_| "Состояние обновления недоступно")?;
+        let download = if checking {
+            None
+        } else {
+            let update = inner.update.clone().ok_or("Сначала проверьте обновления")?;
+            Some((update, cache_directory(&app)?.join("package.bin")))
+        };
+        let cancelled = inner.begin_transfer(checking);
+        publish(&app, &inner.status);
+        (cancelled, inner.package.take(), download)
+    };
+    if let Some(path) = previous {
+        discard_download(&path);
     }
+
+    let result = tokio::select! {
+        biased;
+        _ = cancelled => None,
+        result = fetch(&app, download.as_ref()) => Some(result),
+    };
+    let finished = {
+        let mut inner = updater
+            .inner
+            .lock()
+            .map_err(|_| "Состояние обновления недоступно")?;
+        let finished = inner.finish_transfer(result);
+        publish(&app, &inner.status);
+        finished
+    };
+    if let Some((_, path)) = download {
+        if !matches!(&finished, Ok(status) if status.phase == "ready") {
+            discard_download(&path);
+        }
+    }
+    finished
+}
+
+async fn fetch(
+    app: &AppHandle,
+    download: Option<&(VerifiedUpdate, PathBuf)>,
+) -> Result<Transfer, String> {
+    let route = crate::proxy::native_route(app, false).await?;
+    let route = crate::proxy::reqwest_proxy(route.as_ref())?;
+    if let Some((update, package)) = download {
+        let mut last = Instant::now();
+        update
+            .download_with_proxy(package, route, |downloaded, total| {
+                if downloaded == 0
+                    || downloaded == total
+                    || last.elapsed() >= Duration::from_millis(100)
+                {
+                    last = Instant::now();
+                    status(app, |status| {
+                        status.downloaded = downloaded;
+                        status.total = total;
+                    });
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(Transfer::Downloaded(package.clone()));
+    }
+    let update = moth_update::check_with_proxy(env!("CARGO_PKG_VERSION"), route)
+        .await
+        .map_err(|e| e.to_string())?;
+    let checked = match update {
+        Some(verified) => {
+            let summary = verified.summary().map_err(|e| e.to_string())?;
+            Some(Box::new((verified, summary)))
+        }
+        None => None,
+    };
+    Ok(Transfer::Checked(checked))
 }
 fn cache_directory(app: &AppHandle) -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
@@ -204,53 +346,6 @@ fn cache_directory(app: &AppHandle) -> Result<PathBuf, String> {
             .map_err(|_| "Не удалось защитить папку обновления")?;
     }
     Ok(request)
-}
-#[tauri::command]
-pub async fn download_update(app: AppHandle) -> Result<Status, String> {
-    let updater = app.state::<Updater>();
-    if updater.monitor.is_some() {
-        return Err("Дождитесь завершения установки".into());
-    }
-    let _guard = updater
-        .operation
-        .try_lock()
-        .map_err(|_| "Дождитесь завершения действия")?;
-    let update = updater
-        .inner
-        .lock()
-        .map_err(|_| "Состояние обновления недоступно")?
-        .update
-        .clone()
-        .ok_or("Сначала проверьте обновления")?;
-    let directory = cache_directory(&app)?;
-    let package = directory.join("package.bin");
-    status(&app, |status| {
-        status.phase = "downloading".into();
-        status.error = None;
-        status.downloaded = 0
-    });
-    let route = crate::proxy::native_route(&app, false)
-        .await
-        .map_err(|e| error(&app, e))?;
-    let route = crate::proxy::reqwest_proxy(route.as_ref()).map_err(|e| error(&app, e))?;
-    if let Err(e) = update
-        .download_with_proxy(&package, route, |downloaded, total| {
-            status(&app, |status| {
-                status.downloaded = downloaded;
-                status.total = total
-            })
-        })
-        .await
-    {
-        return Err(error(&app, e.to_string()));
-    }
-    updater
-        .inner
-        .lock()
-        .map_err(|_| "Состояние обновления недоступно")?
-        .package = Some(package);
-    status(&app, |status| status.phase = "ready".into());
-    update_status(updater.clone())
 }
 #[cfg(windows)]
 fn installed_gui() -> Result<PathBuf, String> {
@@ -389,6 +484,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         return Err("Дождитесь завершения отключения VPN".into());
     }
     let _controls = lifecycle.controls.write().await;
+    let mut helper_started = false;
     let result = async {
         status(&app, |status| {
             status.phase = "authorizing".into();
@@ -407,6 +503,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         })
         .await
         .map_err(|_| "Не удалось запустить updater")??;
+        helper_started = true;
         let deadline = Instant::now() + Duration::from_secs(120);
         loop {
             if let Ok(report) = root_status(id) {
@@ -451,6 +548,16 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
     .await;
     if let Err(message) = result {
         lifecycle.busy.store(false, Ordering::Release);
+        // A dismissed UAC prompt or failed VPN stop does not invalidate the
+        // verified package. Retry still rechecks the bytes before elevation.
+        if !helper_started {
+            status(&app, |status| {
+                status.phase = "ready".into();
+                status.error = Some(message.clone());
+            });
+            crate::diagnostics::update(&app, "error");
+            return Err(message);
+        }
         return Err(error(&app, message));
     }
     Ok(())
@@ -484,4 +591,48 @@ pub fn restart_updated_app(app: AppHandle, state: tauri::State<Updater>) -> Resu
         state.restarting.store(false, Ordering::Release);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancelled_transfer_does_not_commit_a_late_download_or_cancel_the_next_check() {
+        let mut inner = Inner::default();
+        let mut receiver = inner.begin_transfer(false);
+        inner.cancel_transfer();
+        assert_eq!(receiver.try_recv(), Ok(()));
+        let late = Ok(Transfer::Downloaded("package.bin".into()));
+        let status = inner.finish_transfer(Some(late)).unwrap();
+        assert_eq!(status.phase, "cancelled");
+        assert!(inner.package.is_none());
+        let _receiver = inner.begin_transfer(true);
+        let checked = inner
+            .finish_transfer(Some(Ok(Transfer::Checked(None))))
+            .unwrap();
+        assert_eq!(checked.phase, "current");
+        inner.cancel_transfer();
+        assert_eq!(inner.status.phase, "current");
+    }
+
+    #[test]
+    fn failed_refresh_clears_previous_offer_and_progress() {
+        let mut inner = Inner::default();
+        inner.status.update = Some(UpdateSummary {
+            version: "2.0.0".into(),
+            notes: String::new(),
+            file: "signed.exe".into(),
+            size: 12,
+        });
+        inner.status.downloaded = 12;
+        inner.status.total = 12;
+        let _receiver = inner.begin_transfer(true);
+        assert!(inner
+            .finish_transfer(Some(Err("signature".into())))
+            .is_err());
+        assert_eq!(inner.status.phase, "error");
+        assert!(inner.status.update.is_none());
+        assert_eq!((inner.status.downloaded, inner.status.total), (0, 0));
+    }
 }
