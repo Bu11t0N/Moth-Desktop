@@ -24,7 +24,9 @@ def main():
 
     windows_only = os.environ.get("WINDOWS_ONLY") == "true"
     accepted = get("/actions/runs/" + run)
-    if accepted["head_sha"] != revision or accepted["path"] != ".github/workflows/checks.yml" or accepted["status"] != "completed" or (not windows_only and accepted["conclusion"] != "success"):
+    if accepted["head_sha"] != revision or accepted["path"] != ".github/workflows/checks.yml":
+        raise RuntimeError("Desktop checks must correspond to the exact release revision")
+    if not windows_only and (accepted["status"] != "completed" or accepted["conclusion"] != "success"):
         raise RuntimeError("The exact release revision has not passed Desktop checks")
     jobs = get("/actions/runs/" + run + "/jobs?filter=latest&per_page=100")["jobs"]
     required = {"windows", "windows-installer", "linux-core", "signed-updates-windows", "signed-updates-linux"}
