@@ -6,19 +6,15 @@ Moth Desktop is the Windows and Ubuntu client for [Moth](https://github.com/Bu11
 Connect through a system VPN or run an authenticated HTTP/SOCKS proxy for selected
 applications. You need your own server or subscription.
 
-[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.0/Moth-0.4.0-windows-x64-setup.exe) · [Ubuntu 24.04 x64 package](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.0/Moth-0.4.0-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
+[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-windows-x64-setup.exe) · [Ubuntu 24.04 x64 package](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.1)
 
-## What's new in 0.4.0
+## What's new in 0.4.1
 
-- Transfer a supported server using a QR image or link. Rename it, or make a personal copy and edit the supported JSON fields without replacing a subscription entry.
-- Review subscription changes, expiry and remaining traffic. Choose a default User-Agent or override it per subscription. Device data requires permission for the specific source.
-- Filter a group, test the servers and select the fastest fresh response. A manual selection takes precedence over a pending automatic check.
-- Import and export text routing rules. View connections grouped by application and close selected connections when the engine supports it.
-- Failed health checks no longer tear down a working tunnel when automatic recovery is off.
+- Open **Updates** to check for a signed release. Download and install by choice, or cancel the download.
+- Open **Diagnostics → Logs** for a live session log. Filter, preview, copy or export events without server URLs or credentials.
+- Mixed server lists keep valid links, and partial subscription refreshes preserve your existing servers. Android backups restore your profile edits. More Xray transport settings are supported.
 
-**Android compatibility is partial.** Some servers accepted on Android still cannot
-be imported or connected on Desktop. Extending support for those profiles is the
-focus of 0.4.1. See the [changelog](CHANGELOG.md) and [engine limits](docs/ENGINES.md).
+**Android compatibility is still partial.** Some provider profiles still will not connect on Desktop. See the [changelog](CHANGELOG.md) and [engine limits](docs/ENGINES.md).
 
 ## Install or upgrade
 
@@ -32,7 +28,7 @@ from the tray. Do not remove your existing profile.
   The ZIP has a separate [manual service setup](docs/SERVICE.md); use the full
   installer for in-app updates.
 - **Ubuntu 24.04 x64:** in the download directory, run
-  `sudo apt install ./Moth-0.4.0-linux-x64.deb`. Open Moth Desktop from the app
+  `sudo apt install ./Moth-0.4.1-linux-x64.deb`. Open Moth Desktop from the app
   menu. Requires systemd, systemd-resolved and an unlocked, password-protected
   Secret Service keyring. See [Linux setup](docs/LINUX.md).
 

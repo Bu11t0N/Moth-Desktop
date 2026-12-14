@@ -2,7 +2,7 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
-## 0.4.1 (unreleased)
+## [0.4.1](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.1)
 
 - **Updates:** The Updates page checks for a signed release when opened. Start installation yourself, follow the download progress, or cancel the download.
 - **Logs:** Diagnostics includes a live session log with filters and a preview before copying or exporting. It keeps up to 256 events in memory and excludes server URLs and credentials.

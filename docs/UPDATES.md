@@ -2,7 +2,7 @@
 
 Signed in-app updates are available from the full Windows installer and the
 Ubuntu package, starting with 0.3.3. Earlier clients need a manual upgrade.
-For 0.4.0 use the [release files](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.0)
+Get the [latest release files](https://github.com/Bu11t0N/Moth-Desktop/releases/latest)
 and the [installation instructions](../README.md#install-or-upgrade).
 The Windows ZIP is for manual service setup.
 
