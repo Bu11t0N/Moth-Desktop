@@ -485,7 +485,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
     }
     let _controls = lifecycle.controls.write().await;
     let mut helper_started = false;
-    let result = async {
+    let result: Result<(), String> = async {
         status(&app, |status| {
             status.phase = "authorizing".into();
             status.error = None
