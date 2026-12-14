@@ -116,6 +116,7 @@ function render() {
     return;
   }
   const linux = state.capabilities.platform === "linux";
+  const warning = page === "servers" ? state.importWarning : undefined;
   const installationHint = linux
     ? "Установите пакет Moth .deb. Перед обновлением отключите VPN и выйдите из приложения."
     : "Запустите установщик Moth. Для portable-пакета доступен Install-Service.cmd.";
@@ -159,6 +160,10 @@ function render() {
     <main><header><div class="breadcrumb">MOTH DESKTOP <span>/</span> ${page === "home" ? "ОБЗОР" : page === "servers" ? "СЕРВЕРЫ" : page === "activity" ? "СТАТИСТИКА" : page === "diagnostics" ? "ДИАГНОСТИКА" : page === "updates" ? t("ОБНОВЛЕНИЯ", "UPDATES") : page === "about" ? "О ПРИЛОЖЕНИИ" : "НАСТРОЙКИ"}</div><span class="build-badge">${escapeHtml(state.version)}</span></header>
     ${!native ? '<div class="preview-note">Просмотр интерфейса в браузере. Профили и подключение доступны только в настольном приложении.</div>' : ""}
     ${error ? `<div class="error" role="alert">${escapeHtml(error)}</div>` : ""}
+    ${warning ? `<p class="provider-notice" role="status">${t(
+      `Пропущено ссылок: ${warning.skipped}. Строка ${warning.firstLine}: ${escapeHtml(warning.reason)}`,
+      `Skipped links: ${warning.skipped}. First unsupported or invalid link on line ${warning.firstLine}.`,
+    )}</p>` : ""}
     ${guardBanner()}${page === "home" ? providerReminders(state) : ""}<section class="content">
     ${
       page === "home"

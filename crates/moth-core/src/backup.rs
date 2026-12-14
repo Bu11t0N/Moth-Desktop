@@ -215,25 +215,38 @@ fn android(payload: &Value) -> Result<DecodedBackup, &'static str> {
             .ok_or("Некорректный список Android-профилей")?
         {
             let name = entry["name"].as_str().unwrap_or("Server");
-            let mut parsed = if let Some(link) = entry["link"].as_str().filter(|s| !s.is_empty()) {
-                crate::import_links(link).map_err(|_| {
-                    "Android backup содержит неподдерживаемый профиль; импорт отменён целиком"
-                })?
-            } else {
-                let text = entry["outbound"]
-                    .as_str()
-                    .ok_or("В Android-профиле нет конфигурации")?;
-                let mut outbound: Value =
-                    serde_json::from_str(text).map_err(|_| "Некорректный Android-профиль")?;
-                outbound["tag"] = json!(name);
-                crate::formats::parse(
-                    &serde_json::to_string(&outbound)
-                        .map_err(|_| "Некорректный Android-профиль")?,
-                )
-                .map_err(|_| {
-                    "Android backup содержит неподдерживаемый профиль; импорт отменён целиком"
-                })?
+            // Android keeps the old share link after an edit; only outbound reflects the live server.
+            let edited = match entry.get("edited") {
+                None => false,
+                Some(value) => value
+                    .as_bool()
+                    .ok_or("Некорректный признак изменения профиля Android")?,
             };
+            let mut parsed =
+                if let Some(link) = entry["link"].as_str().filter(|s| !edited && !s.is_empty()) {
+                    crate::import_links(link).map_err(|_| {
+                        "Android backup содержит неподдерживаемый профиль; импорт отменён целиком"
+                    })?
+                } else {
+                    let text = entry["outbound"]
+                        .as_str()
+                        .ok_or("В Android-профиле нет конфигурации")?;
+                    let mut outbound: Value =
+                        serde_json::from_str(text).map_err(|_| "Некорректный Android-профиль")?;
+                    if !outbound.is_object()
+                        || (outbound.get("type").is_none() && outbound.get("protocol").is_none())
+                    {
+                        return Err("В профиле Android ожидается один исходящий сервер");
+                    }
+                    outbound["tag"] = json!(name);
+                    crate::formats::parse(
+                        &serde_json::to_string(&outbound)
+                            .map_err(|_| "Некорректный Android-профиль")?,
+                    )
+                    .map_err(|_| {
+                        "Android backup содержит неподдерживаемый профиль; импорт отменён целиком"
+                    })?
+                };
             if parsed.len() != 1 {
                 return Err("Неоднозначный Android-профиль");
             }

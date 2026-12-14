@@ -39,6 +39,8 @@ struct AppState {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    import_warning: Option<ImportWarning>,
     clash_policies: Vec<serde_json::Value>,
     profiles: Vec<ProfileSummary>,
     subscriptions: Vec<moth_core::SubscriptionSummary>,
@@ -54,8 +56,17 @@ struct Snapshot {
     version: &'static str,
     engines: Vec<moth_engine::EngineStatus>,
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportWarning {
+    skipped: usize,
+    first_line: usize,
+    reason: &'static str,
+}
+
 fn snapshot(library: &Library, engines: &[moth_engine::EngineStatus]) -> Snapshot {
     Snapshot {
+        import_warning: None,
         clash_policies: library
             .clash_policies
             .iter()
@@ -114,11 +125,17 @@ fn import_servers(text: String, state: tauri::State<AppState>) -> Result<Snapsho
             );
         }
     }
-    let profiles = moth_core::import_links(&text).map_err(|e| e.to_string())?;
-    mutate(&state, |library| {
-        library.add(profiles);
+    let list = moth_core::import_server_list(&text).map_err(|e| e.to_string())?;
+    let mut saved = mutate(&state, |library| {
+        library.add(list.profiles);
         library.validate().map_err(str::to_owned)
-    })
+    })?;
+    saved.import_warning = list.first_error.map(|error| ImportWarning {
+        skipped: list.rejected,
+        first_line: error.line,
+        reason: error.reason,
+    });
+    Ok(saved)
 }
 #[tauri::command]
 fn save_server_filter(
@@ -193,20 +210,25 @@ async fn probe_server(
         .probe_gate
         .try_lock()
         .map_err(|_| "Другая проверка ещё выполняется")?;
-    let profile = {
+    let (profile, health_url) = {
         let library = state.library.lock().map_err(|_| "Хранилище недоступно")?;
-        library
+        let profile = library
             .profiles
             .iter()
             .find(|p| p.id == id)
             .cloned()
-            .ok_or("Сервер не найден")?
+            .ok_or("Сервер не найден")?;
+        (profile, library.settings.health_url.clone())
     };
     #[cfg(any(windows, target_os = "linux"))]
     {
         let link = moth_core::share_link(&profile)?;
         match moth_ipc::ServiceClient::production()
-            .call(moth_ipc::Command::Probe { link })
+            .call(moth_ipc::Command::Probe {
+                link,
+                health_url: (health_url != moth_core::DEFAULT_HEALTH_URL)
+                    .then(|| health_url.clone()),
+            })
             .await
         {
             Ok(response) => {
@@ -225,7 +247,7 @@ async fn probe_server(
     }
     state
         .engines
-        .probe(&profile)
+        .probe_with_health_url(&profile, &health_url)
         .await
         .map_err(|e| ProbeFailure::Check {
             code: e.probe_code(),

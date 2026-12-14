@@ -79,6 +79,8 @@ pub enum Tls {
         fingerprint: String,
         public_key: String,
         short_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spider_x: Option<String>,
     },
 }
 
@@ -93,9 +95,15 @@ pub enum Transport {
     Ws {
         path: String,
         host: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heartbeat: Option<u16>,
     },
     Grpc {
         service_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authority: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        multi_mode: bool,
     },
     Xhttp {
         path: String,
@@ -376,16 +384,33 @@ pub fn xray_check_config(profile: &Profile) -> serde_json::Value {
                 stream["httpupgradeSettings"]["host"] = json!(h);
             }
         }
-        Transport::Ws { path, host } => {
+        Transport::Ws {
+            path,
+            host,
+            heartbeat,
+        } => {
             stream["network"] = json!("ws");
             stream["wsSettings"] = json!({"path":path});
+            if let Some(seconds) = heartbeat {
+                stream["wsSettings"]["heartbeatPeriod"] = json!(seconds);
+            }
             if let Some(h) = host {
                 stream["wsSettings"]["host"] = json!(h);
             }
         }
-        Transport::Grpc { service_name } => {
+        Transport::Grpc {
+            service_name,
+            authority,
+            multi_mode,
+        } => {
             stream["network"] = json!("grpc");
             stream["grpcSettings"] = json!({"serviceName":service_name});
+            if let Some(authority) = authority {
+                stream["grpcSettings"]["authority"] = json!(authority);
+            }
+            if *multi_mode {
+                stream["grpcSettings"]["multiMode"] = json!(true);
+            }
         }
         Transport::Xhttp { path, host, mode } => {
             stream["network"] = json!("xhttp");
@@ -416,9 +441,13 @@ pub fn xray_check_config(profile: &Profile) -> serde_json::Value {
             fingerprint,
             public_key,
             short_id,
+            spider_x,
         } => {
             stream["security"] = json!("reality");
             stream["realitySettings"] = json!({"serverName":server_name,"fingerprint":fingerprint,"publicKey":public_key,"shortId":short_id});
+            if let Some(path) = spider_x {
+                stream["realitySettings"]["spiderX"] = json!(path);
+            }
         }
     }
     json!({"log":{"loglevel":"none"},"outbounds":[{"tag":"proxy","protocol":match profile.protocol {Protocol::Vless=>"vless",Protocol::Trojan=>"trojan",Protocol::Vmess=>"vmess",Protocol::Shadowsocks=>"shadowsocks",Protocol::Socks=>"socks",Protocol::Http=>"http",_=>"moth-unsupported-native-family"},"settings":settings,"streamSettings":stream}]})

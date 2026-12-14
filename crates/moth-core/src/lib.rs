@@ -29,7 +29,7 @@ pub use providers::*;
 pub use settings::*;
 mod tunnel;
 mod wireguard;
-pub use import::{import_links, ImportError};
+pub use import::{import_links, import_server_list, ImportError, ServerList};
 pub use model::*;
 pub use share::share_link;
 pub use subscriptions::*;

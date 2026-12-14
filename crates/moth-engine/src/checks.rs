@@ -16,6 +16,34 @@ impl EngineError {
     }
 }
 
+/// A generic HTTPS endpoint may answer 200, but an HTML response from a
+/// generate_204 endpoint must not be mistaken for a successful check.
+pub(super) fn healthy(response: &reqwest::Response) -> bool {
+    accepts_status(response.url().path(), response.status())
+}
+fn accepts_status(path: &str, status: reqwest::StatusCode) -> bool {
+    if matches!(
+        path.trim_end_matches('/').rsplit('/').next(),
+        Some("generate_204" | "gen_204")
+    ) {
+        status == reqwest::StatusCode::NO_CONTENT
+    } else {
+        status.is_success()
+    }
+}
+
+#[test]
+fn same_health_contract_for_manual_tun_proxy_and_retry() {
+    use reqwest::StatusCode as S;
+    for path in ["/generate_204", "/a/gen_204/", "/health", "/"] {
+        assert!(accepts_status(path, S::NO_CONTENT));
+        assert_eq!(accepts_status(path, S::OK), matches!(path, "/health" | "/"));
+        for code in [S::FOUND, S::UNAUTHORIZED, S::BAD_GATEWAY] {
+            assert!(!accepts_status(path, code));
+        }
+    }
+}
+
 pub(super) fn failure(error: reqwest::Error) -> EngineError {
     EngineError::Check(request_error_code(&error))
 }

@@ -504,7 +504,11 @@ impl EngineSet {
             if !session.alive() {
                 return Err(EngineError::Process);
             }
-            if matches!(client.get(&policy.health_url).send().await,Ok(response) if response.status()==reqwest::StatusCode::NO_CONTENT)
+            if client
+                .get(&policy.health_url)
+                .send()
+                .await
+                .is_ok_and(|r| crate::checks::healthy(&r))
                 && session.alive()
             {
                 return Ok(session);

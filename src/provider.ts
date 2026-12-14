@@ -229,6 +229,7 @@ export function subscriptionStats(s: Subscription, state: Snapshot) {
   ];
   return `<dl class="provider-stats">${fields.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>
     ${message ? `<p class="provider-notice" role="status">${message}</p>` : ""}
+    ${s.skippedLinks ? `<p class="provider-notice" role="status">${t("Пропущено неподдерживаемых или ошибочных ссылок", "Unsupported or invalid links skipped")}: ${s.skippedLinks}</p>` : ""}
     <div class="library-buttons">
       <span class="muted">${s.refreshHours ? t(`Каждые ${s.refreshHours} ч при работающем приложении`, `Every ${s.refreshHours} h while the app runs`) : t("Вручную", "Manual")}${s.vpnOnly ? t(" · Только через VPN", " · VPN only") : ""}</span>
       ${s.hasProvider || s.lastChanged ? `<button class="button subtle" data-provider="${esc(s.id)}">${t("Провайдер и история", "Provider and history")}</button>` : ""}

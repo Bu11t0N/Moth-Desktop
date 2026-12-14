@@ -35,6 +35,8 @@ pub enum Command {
     Status {},
     Probe {
         link: String,
+        #[serde(default, rename = "healthUrl", skip_serializing_if = "Option::is_none")]
+        health_url: Option<String>,
     },
     Connect {
         link: String,
@@ -100,7 +102,7 @@ impl Drop for Command {
         if let Self::BeginClashPolicy { document, .. } = self {
             document.zeroize();
         }
-        if let Self::Probe { link }
+        if let Self::Probe { link, .. }
         | Self::Connect { link }
         | Self::ConnectWithPolicy { link, .. }
         | Self::BeginConnection { link, .. } = self
@@ -373,6 +375,16 @@ mod tests {
         let received: Request = read_frame(&mut reader).await.unwrap();
         assert_eq!(received.id, id);
         task.await.unwrap();
+    }
+    #[test]
+    fn legacy_and_custom_probe_messages_round_trip() {
+        for json in [
+            serde_json::json!({"kind":"probe","link":"synthetic"}),
+            serde_json::json!({"kind":"probe","link":"synthetic","healthUrl":"https://test.invalid/ping"}),
+        ] {
+            let cmd: Command = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&cmd).unwrap(), json);
+        }
     }
     #[test]
     fn rejects_wrong_correlation_and_version() {

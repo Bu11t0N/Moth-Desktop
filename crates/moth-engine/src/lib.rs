@@ -44,7 +44,7 @@ pub async fn health_through_proxy(
         .build()
         .map_err(|_| EngineError::Probe)?;
     let response = client.get(url).send().await.map_err(checks::failure)?;
-    if !response.status().is_success() {
+    if !checks::healthy(&response) {
         return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
     }
     Ok(())
@@ -441,8 +441,18 @@ impl EngineSet {
     /// Measures real HTTPS through a short-lived, authenticated loopback proxy.
     /// Does not change system proxy, DNS, routes or firewall. Success is not VPN protection.
     pub async fn probe(&self, profile: &Profile) -> Result<ProbeResult, EngineError> {
-        self.probe_url(profile, "https://cp.cloudflare.com/generate_204")
+        self.probe_with_health_url(profile, moth_core::DEFAULT_HEALTH_URL)
             .await
+    }
+    /// Revalidate the caller-supplied endpoint at the service boundary. Only
+    /// private test fixtures may bypass HTTPS via the internal probe_url.
+    pub async fn probe_with_health_url(
+        &self,
+        profile: &Profile,
+        url: &str,
+    ) -> Result<ProbeResult, EngineError> {
+        moth_core::validate_health_url(url).map_err(|_| EngineError::InvalidConfig)?;
+        self.probe_url(profile, url).await
     }
     async fn probe_url(&self, profile: &Profile, url: &str) -> Result<ProbeResult, EngineError> {
         let (engine, mut config) = upstream::config(profile, None)?;
@@ -506,7 +516,7 @@ impl EngineSet {
                 .map_err(|_| EngineError::Probe)?;
             let request_started = Instant::now();
             let response = client.get(url).send().await.map_err(checks::failure)?;
-            if response.status() != reqwest::StatusCode::NO_CONTENT {
+            if !checks::healthy(&response) {
                 return Err(EngineError::Check(moth_ipc::ErrorCode::ProbeRemote));
             }
             if process

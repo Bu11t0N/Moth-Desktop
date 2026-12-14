@@ -186,7 +186,7 @@ pub async fn dispatch(
             Command::Connect { .. } | Command::Disconnect {} => Reply::Failure {
                 code: ErrorCode::Unsupported,
             },
-            Command::Probe { link } => match gate.try_lock() {
+            Command::Probe { link, health_url } => match gate.try_lock() {
                 Err(_) => Reply::Failure {
                     code: ErrorCode::Busy,
                 },
@@ -210,7 +210,15 @@ pub async fn dispatch(
                     match moth_core::import_links(link) {
                         Ok(mut profiles) if profiles.len() == 1 => {
                             let profile = profiles.remove(0);
-                            match timeout(Duration::from_secs(25), engines.probe(&profile)).await {
+                            let url = health_url
+                                .as_deref()
+                                .unwrap_or(moth_core::DEFAULT_HEALTH_URL);
+                            match timeout(
+                                Duration::from_secs(25),
+                                engines.probe_with_health_url(&profile, url),
+                            )
+                            .await
+                            {
                                 Ok(Ok(result)) => Reply::Probe {
                                     latency_ms: result.latency_ms,
                                 },

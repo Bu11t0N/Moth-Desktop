@@ -82,6 +82,7 @@ fn encode(profile: &Profile) -> Result<String, &'static str> {
                 fingerprint,
                 public_key,
                 short_id,
+                spider_x,
             } => {
                 query
                     .append_pair("security", "reality")
@@ -89,13 +90,23 @@ fn encode(profile: &Profile) -> Result<String, &'static str> {
                     .append_pair("fp", fingerprint)
                     .append_pair("pbk", public_key)
                     .append_pair("sid", short_id);
+                if let Some(path) = spider_x {
+                    query.append_pair("spx", path);
+                }
             }
         }
         match &profile.transport {
             Transport::Tcp => {
                 query.append_pair("type", "tcp");
             }
-            Transport::Ws { path, host } | Transport::HttpUpgrade { path, host } => {
+            Transport::Ws { path, host, .. } | Transport::HttpUpgrade { path, host } => {
+                if let Transport::Ws {
+                    heartbeat: Some(seconds),
+                    ..
+                } = profile.transport
+                {
+                    query.append_pair("heartbeatPeriod", &seconds.to_string());
+                }
                 let kind = if matches!(profile.transport, Transport::Ws { .. }) {
                     "ws"
                 } else {
@@ -106,10 +117,20 @@ fn encode(profile: &Profile) -> Result<String, &'static str> {
                     query.append_pair("host", host);
                 }
             }
-            Transport::Grpc { service_name } => {
+            Transport::Grpc {
+                service_name,
+                authority,
+                multi_mode,
+            } => {
                 query
                     .append_pair("type", "grpc")
                     .append_pair("serviceName", service_name);
+                if let Some(value) = authority {
+                    query.append_pair("authority", value);
+                }
+                if *multi_mode {
+                    query.append_pair("mode", "multi");
+                }
             }
             Transport::Xhttp { path, host, mode } => {
                 query

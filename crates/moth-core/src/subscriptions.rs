@@ -91,6 +91,8 @@ pub struct Subscription {
     #[serde(default)]
     pub last_error: Option<String>,
     #[serde(default)]
+    pub skipped_links: usize,
+    #[serde(default)]
     pub quota: Quota,
     #[serde(default)]
     pub history: Vec<SubscriptionChange>,
@@ -132,6 +134,7 @@ pub struct SubscriptionSummary {
     pub last_attempt: Option<u64>,
     pub last_success: Option<u64>,
     pub last_error: Option<String>,
+    pub skipped_links: usize,
     pub quota: Quota,
 }
 impl Subscription {
@@ -152,6 +155,7 @@ impl Subscription {
             last_attempt: self.last_attempt,
             last_success: self.last_success,
             last_error: self.last_error.clone(),
+            skipped_links: self.skipped_links,
             quota: Quota {
                 used_bytes: self.quota.used_bytes,
                 total_bytes: self.quota.total_bytes,
@@ -302,6 +306,7 @@ impl Library {
             last_attempt: metadata.and_then(|s| s.last_attempt),
             last_success: metadata.and_then(|s| s.last_success),
             last_error: None,
+            skipped_links: metadata.map_or(0, |s| s.skipped_links),
             quota: metadata.map(|s| s.quota.clone()).unwrap_or_default(),
             history: metadata.map(|s| s.history.clone()).unwrap_or_default(),
         };
@@ -349,10 +354,31 @@ impl Library {
         &mut self,
         id: Uuid,
         generation: u64,
-        mut profiles: Vec<Profile>,
+        profiles: Vec<Profile>,
         quota: Quota,
         now: u64,
     ) -> Result<(), &'static str> {
+        self.apply_server_list(
+            id,
+            generation,
+            crate::ServerList {
+                profiles,
+                rejected: 0,
+                first_error: None,
+            },
+            quota,
+            now,
+        )
+    }
+    pub fn apply_server_list(
+        &mut self,
+        id: Uuid,
+        generation: u64,
+        list: crate::ServerList,
+        quota: Quota,
+        now: u64,
+    ) -> Result<(), &'static str> {
+        let mut profiles = list.profiles;
         let source = self
             .subscriptions
             .iter()
@@ -389,6 +415,10 @@ impl Library {
             return Err("В ответе нет поддерживаемых серверов");
         }
         let new_ids: Vec<_> = seen.iter().map(|p| p.id).collect();
+        // A truncated or partly incompatible refresh must not erase known servers.
+        if list.rejected != 0 && old.iter().any(|id| !new_ids.contains(id)) {
+            return Err("Не все ссылки поддерживаются. Обновление удалило бы серверы, поэтому сохранён предыдущий список");
+        }
         let change = SubscriptionChange::between(source, &self.profiles, &seen, now);
         let preserved: Vec<_> = self
             .profiles
@@ -413,6 +443,7 @@ impl Library {
         let source = self.subscriptions.iter_mut().find(|s| s.id == id).unwrap();
         source.profiles = new_ids;
         source.finish_update(quota, change);
+        source.skipped_links = list.rejected;
         self.favorites
             .retain(|id| self.profiles.iter().any(|p| p.id == *id));
         if self
@@ -440,6 +471,32 @@ mod tests {
             vpn_only: false,
             allow_http: false,
         }
+    }
+    #[test]
+    fn partial_refresh_never_discards_existing_servers() {
+        let mut lib = Library::default();
+        let id = lib.put_subscription(input()).unwrap();
+        let first = "trojan://synthetic@first.invalid:443";
+        let second = "trojan://synthetic@second.invalid:443";
+        let mixed = format!("{first}\nunsupported://SECRET");
+        let run = |lib: &mut Library, text: &str| {
+            lib.apply_server_list(
+                id,
+                0,
+                crate::import_server_list(text).unwrap(),
+                Quota::default(),
+                10,
+            )
+        };
+        run(&mut lib, &mixed).unwrap();
+        assert_eq!(lib.subscriptions[0].summary().skipped_links, 1);
+        let selected = lib.selected;
+        run(&mut lib, &format!("{first}\n{second}")).unwrap();
+        assert_eq!(lib.subscriptions[0].summary().skipped_links, 0);
+        let original = serde_json::to_string(&lib).unwrap();
+        assert!(run(&mut lib, &mixed).is_err());
+        assert_eq!(lib.selected, selected);
+        assert!(serde_json::to_string(&lib).unwrap() == original);
     }
     #[test]
     fn private_defaults_and_origin_bound_device_headers() {

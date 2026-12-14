@@ -80,6 +80,9 @@ test("native adapter renders untrusted summaries as text and manages selected se
         if (cmd === "remove_server") profiles = [];
         return {
           profiles,
+          importWarning: cmd === "import_servers"
+            ? { skipped: 1, firstLine: 2, reason: "Неизвестный протокол" }
+            : undefined,
           selected: profiles.length ? "test-id" : null,
           version: "0.3.4",
           capabilities: {
@@ -98,12 +101,14 @@ test("native adapter renders untrusted summaries as text and manages selected se
     .click();
   await page
     .getByLabel("Ссылки серверов")
-    .fill("trojan://example-secret@example.com:443");
+    .fill("trojan://example-secret@example.com:443\nunsupported://synthetic");
   await page.getByRole("button", { name: "Импортировать" }).click();
   await expect(
     page.getByRole("heading", { name: "<img src=x onerror=alert(1)>" }),
   ).toBeVisible();
   await expect(page.locator(".server-row img")).toHaveCount(0);
+  await expect(page.getByText("Пропущено ссылок: 1. Строка 2: Неизвестный протокол")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("unsupported://synthetic");
   await expect(
     page.getByRole("button", { name: "Выбран", exact: true }),
   ).toBeVisible();

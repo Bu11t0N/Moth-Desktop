@@ -51,6 +51,7 @@ async fn real_console_pipe_health_version_validation_and_recovery() {
     assert!(create_server(&development_pipe(pid), true, Some(&current_sid().unwrap())).is_err());
     let response = client
         .call(Command::Probe {
+            health_url: None,
             link: "SECRET-not-a-profile".into(),
         })
         .await
@@ -112,6 +113,7 @@ async fn rejects_spoofed_server_before_sending_credentials() {
     });
     let result = ServiceClient::development(fake_pid)
         .call(Command::Probe {
+            health_url: None,
             link: "VERY_SECRET".into(),
         })
         .await;

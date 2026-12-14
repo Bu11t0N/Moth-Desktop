@@ -33,6 +33,7 @@ async function setup(page: Page) {
       lastSuccess: 1000,
       lastChanged: 900,
       lastError: null,
+      skippedLinks: 2,
       hasProvider: true,
       quota: {
         usedBytes: 83,
@@ -137,7 +138,8 @@ test("subscription defaults, opt-ins and the masked preview agree", async ({
   await expect(settings).not.toBeVisible();
   await page.locator('[data-page="servers"]').first().click();
   await expect(page.locator(".provider-stats")).toContainText("17 B");
-  await expect(page.locator(".provider-notice")).toContainText(
+  await expect(page.getByText("Unsupported or invalid links skipped: 2")).toBeVisible();
+  await expect(page.locator(".provider-notice").first()).toContainText(
     "83% of traffic used",
   );
   await page.locator("[data-source-edit]").click();

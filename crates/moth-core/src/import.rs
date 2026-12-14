@@ -17,14 +17,39 @@ pub struct ImportError {
     pub reason: &'static str,
 }
 
+/// Explicit, reviewable import result. Never serialize profiles or rejected raw text.
+pub struct ServerList {
+    pub profiles: Vec<Profile>,
+    pub rejected: usize,
+    pub first_error: Option<ImportError>,
+}
+
+/// Only use at entry points that surface partial results. Like Android Moth
+/// Subscriptions.kt, report rejected links separately from imported servers.
+pub fn import_server_list(input: &str) -> Result<ServerList, ImportError> {
+    import_document(input, true)
+}
+
+/// IPC, restored profiles and client links must never skip bad input.
 pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
+    import_document(input, false).map(|list| list.profiles)
+}
+
+fn import_document(input: &str, partial: bool) -> Result<ServerList, ImportError> {
+    let complete = |profiles| ServerList {
+        profiles,
+        rejected: 0,
+        first_error: None,
+    };
     let fail = |reason| ImportError { line: 0, reason };
     if input.len() > MAX_IMPORT_BYTES {
         return Err(fail("Список больше 2 МБ"));
     }
     let input = input.trim().trim_start_matches('\u{feff}').trim();
     if input.starts_with("[Interface]") {
-        return crate::wireguard::conf(input).map(|p| vec![p]).map_err(fail);
+        return crate::wireguard::conf(input)
+            .map(|p| complete(vec![p]))
+            .map_err(fail);
     }
     if input.starts_with('{')
         || input.starts_with('[')
@@ -32,7 +57,7 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
         || input.contains("\nproxies:")
         || input.contains("proxy-providers:")
     {
-        return crate::formats::parse(input).map_err(fail);
+        return crate::formats::parse(input).map(complete).map_err(fail);
     }
     let decoded;
     let text = if !input.contains("://") {
@@ -41,13 +66,13 @@ pub fn import_links(input: &str) -> Result<Vec<Profile>, ImportError> {
             || decoded.trim_start().starts_with('[')
             || decoded.contains("proxies:")
         {
-            return crate::formats::parse(&decoded).map_err(fail);
+            return crate::formats::parse(&decoded).map(complete).map_err(fail);
         }
         decoded.as_str()
     } else {
         input
     };
-    parse_uri_list(text)
+    parse_list(text, partial)
 }
 
 pub(crate) fn decode_base64(input: &str) -> Result<String, &'static str> {
@@ -60,28 +85,53 @@ pub(crate) fn decode_base64(input: &str) -> Result<String, &'static str> {
 }
 
 pub(crate) fn parse_uri_list(text: &str) -> Result<Vec<Profile>, ImportError> {
-    let mut result = Vec::new();
+    parse_list(text, false).map(|list| list.profiles)
+}
+
+fn parse_list(text: &str, partial: bool) -> Result<ServerList, ImportError> {
+    let mut result = ServerList {
+        profiles: Vec::new(),
+        rejected: 0,
+        first_error: None,
+    };
     for (n, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if result.len() >= 1000 {
-            return Err(ImportError {
-                line: n + 1,
-                reason: "Не более 1000 серверов за один импорт",
-            });
-        }
-        result.push(parse(line).map_err(|reason| ImportError {
+        let fail = |reason| ImportError {
             line: n + 1,
             reason,
-        })?);
+        };
+        if result.profiles.len() + result.rejected >= 2000 {
+            return Err(fail("Не более 2000 строк со ссылками за один импорт"));
+        }
+        match parse(line) {
+            Ok(_) if result.profiles.len() >= 1000 => {
+                return Err(fail("Не более 1000 серверов за один импорт"))
+            }
+            Ok(p) => result.profiles.push(p),
+            // Never drop mixed-in policy, JSON or arbitrary configuration text.
+            Err(reason)
+                if partial
+                    && line.split_once("://").is_some_and(|(scheme, _)| {
+                        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                            && scheme
+                                .bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))
+                    }) =>
+            {
+                result.rejected += 1;
+                result.first_error.get_or_insert(fail(reason));
+            }
+            Err(reason) => return Err(fail(reason)),
+        }
     }
-    if result.is_empty() {
-        return Err(ImportError {
+    if result.profiles.is_empty() {
+        return Err(result.first_error.unwrap_or(ImportError {
             line: 0,
             reason: "В списке нет серверов",
-        });
+        }));
     }
     Ok(result)
 }
@@ -99,6 +149,67 @@ pub(crate) fn valid_escapes(text: &str) -> bool {
         *b != b'%'
             || (bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
                 && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit))
+    })
+}
+
+pub(crate) fn grpc(
+    service_name: &str,
+    authority: &str,
+    mode: &str,
+) -> Result<Transport, &'static str> {
+    if service_name.len() > 1024
+        || service_name.chars().any(char::is_control)
+        || authority.len() > 255
+        || authority
+            .chars()
+            .any(|c| !c.is_ascii_alphanumeric() && !".-_:[]".contains(c))
+    {
+        return Err("Некорректные параметры gRPC");
+    }
+    let multi_mode = match mode {
+        "" | "gun" => false,
+        "multi" => true,
+        _ => return Err("Неизвестный режим gRPC"),
+    };
+    Ok(Transport::Grpc {
+        service_name: service_name.into(),
+        authority: (!authority.is_empty()).then(|| authority.into()),
+        multi_mode,
+    })
+}
+
+pub(crate) fn heartbeat(value: &str) -> Result<Option<u16>, &'static str> {
+    match value {
+        "" | "0" => Ok(None),
+        _ => value
+            .parse::<u16>()
+            .ok()
+            .filter(|s| (1..=3600).contains(s))
+            .map(Some)
+            .ok_or("Интервал WebSocket должен быть от 1 до 3600 секунд"),
+    }
+}
+
+pub(crate) fn xhttp(
+    path: String,
+    host: Option<String>,
+    mode: &str,
+) -> Result<Transport, &'static str> {
+    let mode = if mode.is_empty() { "auto" } else { mode };
+    if !matches!(mode, "auto" | "packet-up" | "stream-up" | "stream-one") {
+        return Err("Неизвестный режим XHTTP");
+    }
+    if path.chars().any(char::is_control)
+        || host
+            .as_ref()
+            .is_some_and(|h| h.chars().any(|c| c.is_control() || c.is_whitespace()))
+    {
+        return Err("Некорректные параметры XHTTP");
+    }
+    Ok(Transport::Xhttp {
+        path,
+        host,
+        mode: mode.into(),
     })
 }
 
@@ -139,7 +250,7 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
             "https" | "http" => return Err(
                 "Загрузка подписок по URL появится на следующем этапе; вставьте ссылки серверов",
             ),
-            _ => return Err("На этом этапе поддерживаются VLESS и Trojan"),
+            _ => return Err("Протокол ссылки не поддерживается"),
         };
     let host = url
         .host_str()
@@ -165,7 +276,10 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
         Uuid::parse_str(&credential).map_err(|_| "Некорректный UUID VLESS")?;
     }
     let mut q = BTreeMap::new();
-    for (k, v) in url.query_pairs() {
+    // Share links are URI components, not form data: Android keeps a bare '+'.
+    for (k, v) in
+        url::form_urlencoded::parse(url.query().unwrap_or("").replace('+', "%2B").as_bytes())
+    {
         if v.chars().any(char::is_control) || v.contains('\u{fffd}') {
             return Err("Некорректная кодировка параметров");
         }
@@ -178,6 +292,10 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
         "security",
         "encryption",
         "sni",
+        "serverName",
+        "authority",
+        "heartbeatPeriod",
+        "spx",
         "peer",
         "fp",
         "pbk",
@@ -232,32 +350,26 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
         "ws" => Transport::Ws {
             path,
             host: q.get("host").cloned(),
+            heartbeat: heartbeat(get("heartbeatPeriod"))?,
         },
-        "grpc" => Transport::Grpc {
-            service_name: get("serviceName").into(),
-        },
-        "xhttp" => {
-            let mode = if get("mode").is_empty() {
-                "auto"
-            } else {
-                get("mode")
-            };
-            if !matches!(mode, "auto" | "packet-up" | "stream-up" | "stream-one") {
-                return Err("Неизвестный режим XHTTP");
-            }
-            Transport::Xhttp {
-                path,
-                host: q.get("host").cloned(),
-                mode: mode.into(),
-            }
-        }
+        "grpc" => grpc(get("serviceName"), get("authority"), get("mode"))?,
+        "xhttp" | "splithttp" => xhttp(path, q.get("host").cloned(), get("mode"))?,
         _ => return Err("Этот транспорт пока не поддерживается"),
     };
-    let server_name = q
-        .get("sni")
-        .or_else(|| q.get("peer"))
-        .cloned()
-        .unwrap_or_else(|| host.clone());
+    if !matches!(transport, Transport::Ws { .. }) && !get("heartbeatPeriod").is_empty()
+        || !matches!(transport, Transport::Grpc { .. }) && !get("authority").is_empty()
+    {
+        return Err("Параметры не соответствуют выбранному транспорту");
+    }
+    let mut names = ["sni", "serverName", "peer"]
+        .into_iter()
+        .map(get)
+        .filter(|s| !s.is_empty());
+    let explicit_name = names.next();
+    if names.any(|s| Some(s) != explicit_name) {
+        return Err("Указаны разные имена сервера TLS");
+    }
+    let server_name = explicit_name.unwrap_or(&host).to_owned();
     let security = if get("security").is_empty() && protocol == Protocol::Trojan {
         "tls"
     } else {
@@ -275,11 +387,17 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
                 .collect(),
         },
         "reality" => {
-            if server_name.is_empty() || get("sni").is_empty() {
+            if get("sni").is_empty() && get("serverName").is_empty() {
                 return Err("Reality требует sni");
             }
             if URL_SAFE_NO_PAD.decode(get("pbk")).map(|b| b.len()).ok() != Some(32) {
                 return Err("Некорректный открытый ключ Reality");
+            }
+            let spider_x = q.get("spx").filter(|s| !s.is_empty()).cloned();
+            if spider_x.as_ref().is_some_and(|s| {
+                !s.starts_with('/') || s.len() > 2048 || s.chars().any(char::is_whitespace)
+            }) {
+                return Err("Некорректный путь Reality");
             }
             let sid = get("sid");
             if sid.len() > 16 || sid.len() % 2 != 0 || !sid.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -294,6 +412,7 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
                 },
                 public_key: get("pbk").into(),
                 short_id: sid.into(),
+                spider_x,
             }
         }
         _ => return Err("Этот режим защиты пока не поддерживается"),
@@ -301,20 +420,27 @@ pub(crate) fn parse(line: &str) -> Result<Profile, &'static str> {
     let unused: &[&str] = match transport {
         Transport::Tcp => &["path", "host", "serviceName", "mode"],
         Transport::Ws { .. } | Transport::HttpUpgrade { .. } => &["serviceName", "mode"],
-        Transport::Grpc { .. } => &["path", "host", "mode"],
+        Transport::Grpc { .. } => &["path", "host"],
         Transport::Xhttp { .. } => &["serviceName"],
     };
     if unused.iter().any(|k| !get(k).is_empty()) {
         return Err("Параметры не соответствуют выбранному транспорту");
     }
     let unused_tls: &[&str] = match tls {
-        Tls::None => &["sni", "peer", "fp", "alpn", "pbk", "sid"],
-        Tls::Tls { .. } => &["pbk", "sid"],
+        Tls::None => &[
+            "sni",
+            "serverName",
+            "peer",
+            "fp",
+            "alpn",
+            "pbk",
+            "sid",
+            "spx",
+        ],
+        Tls::Tls { .. } => &["pbk", "sid", "spx"],
         Tls::Reality { .. } => &["alpn"],
     };
-    if unused_tls.iter().any(|k| !get(k).is_empty())
-        || (!get("sni").is_empty() && !get("peer").is_empty() && get("sni") != get("peer"))
-    {
+    if unused_tls.iter().any(|k| !get(k).is_empty()) {
         return Err("Параметры не соответствуют выбранной защите");
     }
     if protocol == Protocol::Trojan && !matches!(tls, Tls::Tls { .. }) {

@@ -16,6 +16,7 @@ export type ServerFilter = {
   hideUnavailable: boolean;
 };
 export type Snapshot = {
+  importWarning?: { skipped: number; firstLine: number; reason: string };
   serverFilter?: ServerFilter;
   filteredOut?: string[];
   clashPolicies?: { id: string; name: string; subscription: string | null; refreshedAt: number; refreshFailed: boolean }[];
@@ -50,6 +51,7 @@ export type ProviderPreferences = {
   userAgent: string; trafficWarning: number; expiryWarning: boolean;
 };
 export type Subscription = {
+  skippedLinks?: number;
   https?: boolean; lastChanged?: number | null; hasProvider?: boolean;
   id: string; name: string; profiles: string[]; sendHwid: boolean; sendDeviceInfo: boolean;
   userAgent: string; refreshHours: number; vpnOnly: boolean; allowHttp: boolean;

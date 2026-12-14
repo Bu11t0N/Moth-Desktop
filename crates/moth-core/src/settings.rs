@@ -57,6 +57,25 @@ pub struct ConnectionSettings {
     pub theme: String,
     pub language: String,
 }
+pub const DEFAULT_HEALTH_URL: &str = "https://cp.cloudflare.com/generate_204";
+
+pub fn validate_health_url(url: &str) -> Result<(), &'static str> {
+    if url.len() > 2048 || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("Некорректный URL проверки");
+    }
+    let health = url::Url::parse(url).map_err(|_| "Некорректный URL проверки")?;
+    if health.scheme() != "https"
+        || !health.username().is_empty()
+        || health.password().is_some()
+        || health.host_str().is_none()
+        || health.query().is_some()
+        || health.fragment().is_some()
+    {
+        return Err("Проверка требует HTTPS URL без авторизации");
+    }
+    Ok(())
+}
+
 impl Default for ConnectionSettings {
     fn default() -> Self {
         Self {
@@ -70,7 +89,7 @@ impl Default for ConnectionSettings {
             split_apps: Vec::new(),
             health_enabled: false,
             health_interval_seconds: 300,
-            health_url: "https://cp.cloudflare.com/generate_204".into(),
+            health_url: DEFAULT_HEALTH_URL.into(),
             auto_reconnect: false,
             failover: false,
             auto_connect: false,
@@ -141,17 +160,7 @@ impl ConnectionSettings {
         {
             return Err("Bootstrap DNS должен использовать числовой IP");
         }
-        let health = url::Url::parse(&self.health_url).map_err(|_| "Некорректный URL проверки")?;
-        if health.scheme() != "https"
-            || !health.username().is_empty()
-            || health.password().is_some()
-            || health.host_str().is_none()
-            || health.query().is_some()
-            || health.fragment().is_some()
-            || self.health_url.len() > 2048
-        {
-            return Err("Проверка требует HTTPS URL без авторизации");
-        }
+        validate_health_url(&self.health_url)?;
         if ![60, 120, 300, 600, 900].contains(&self.health_interval_seconds) {
             return Err("Недопустимый интервал проверки");
         }

@@ -285,9 +285,9 @@ async fn download(
     source: &Subscription,
     device: &SubscriptionIdentity,
     proxy: Option<moth_ipc::DownloadProxy>,
-) -> Result<(Vec<moth_core::Profile>, Quota), String> {
+) -> Result<(moth_core::ServerList, Quota), String> {
     let (document, quota) = download_document(source, device, proxy).await?;
-    let profiles = moth_core::import_links(&document).map_err(|e| e.to_string())?;
+    let profiles = moth_core::import_server_list(&document).map_err(|e| e.to_string())?;
     Ok((profiles, quota))
 }
 
@@ -449,13 +449,8 @@ pub async fn refresh_subscription(id: Uuid, app: tauri::AppHandle) -> Result<Sna
             match outcome {
                 Ok((profiles, quota)) => {
                     let mut candidate = library.clone();
-                    match candidate.apply_subscription(
-                        id,
-                        source.generation,
-                        profiles,
-                        quota,
-                        now(),
-                    ) {
+                    match candidate.apply_server_list(id, source.generation, profiles, quota, now())
+                    {
                         Ok(()) => {
                             *library = candidate;
                             Ok(())
@@ -594,6 +589,7 @@ mod tests {
             last_attempt: None,
             last_success: None,
             last_error: None,
+            skipped_links: 0,
             quota: Quota::default(),
             history: Vec::new(),
         };
@@ -604,14 +600,16 @@ mod tests {
             ("cross", true, 2),
             ("json", false, 1),
             ("yaml", false, 1),
+            ("partial", false, 2),
         ] {
             let result = download(&make(case, consent), device, None).await;
             assert!(result.is_ok(), "synthetic provider request failed");
             let (profiles, quota) = result.unwrap();
-            assert!(profiles.len() == count);
+            assert_eq!(profiles.profiles.len(), count);
+            assert_eq!(profiles.rejected, usize::from(case == "partial"));
             assert!(quota.used_bytes == Some(30) && quota.total_bytes == Some(100));
         }
-        for case in ["partial", "limit", "denied", "oversize", "downgrade"] {
+        for case in ["limit", "denied", "oversize", "downgrade"] {
             let result = download(&make(case, false), device, None).await;
             assert!(result.is_err());
             let error = result.err().unwrap();

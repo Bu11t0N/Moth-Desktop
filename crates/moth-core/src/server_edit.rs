@@ -179,7 +179,7 @@ impl Profile {
                 replace_path(path, new_path)?;
                 *mode = value;
             }
-            (Transport::Grpc { service_name }, TransportEdit::Grpc { new_service_name }) => {
+            (Transport::Grpc { service_name, .. }, TransportEdit::Grpc { new_service_name }) => {
                 if let Some(value) = new_service_name {
                     if value.len() > 1024 || value.chars().any(char::is_control) {
                         return Err(INVALID);

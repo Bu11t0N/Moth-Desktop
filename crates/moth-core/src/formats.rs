@@ -20,6 +20,37 @@ fn text(v: &Value, k: &str) -> String {
         })
         .unwrap_or_default()
 }
+fn optional_str<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
+    match v.get(key) {
+        None => Ok(""),
+        Some(value) => value
+            .as_str()
+            .ok_or("Ожидается строка в параметрах транспорта"),
+    }
+}
+
+fn grpc_mode(grpc: &Value) -> Result<&'static str> {
+    let mode = match grpc.get("mode") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        Some(Value::String(s)) if s == "gun" || s == "multi" => Some(s == "multi"),
+        _ => return Err("Неизвестный режим gRPC"),
+    };
+    let flag = match grpc.get("multiMode") {
+        None => None,
+        Some(Value::Bool(v)) => Some(*v),
+        _ => return Err("Некорректный multiMode"),
+    };
+    if mode.is_some() && flag.is_some() && mode != flag {
+        return Err("Указаны разные режимы gRPC");
+    }
+    Ok(if mode.or(flag).unwrap_or_default() {
+        "multi"
+    } else {
+        "gun"
+    })
+}
+
 fn port(v: &Value, k: &str) -> Result<u16> {
     text(v, k)
         .parse::<u16>()
@@ -297,6 +328,7 @@ fn xray(v: &Value) -> Result<Profile> {
                 "wsSettings",
                 "grpcSettings",
                 "xhttpSettings",
+                "splithttpSettings",
                 "tcpSettings",
             ],
         )?;
@@ -305,6 +337,12 @@ fn xray(v: &Value) -> Result<Profile> {
             "httpupgrade" => "httpupgradeSettings",
             "ws" => "wsSettings",
             "grpc" => "grpcSettings",
+            "xhttp" | "splithttp"
+                if stream.get("splithttpSettings").is_some()
+                    && stream.get("xhttpSettings").is_none() =>
+            {
+                "splithttpSettings"
+            }
             "xhttp" | "splithttp" => "xhttpSettings",
             _ => "tcpSettings",
         };
@@ -313,6 +351,7 @@ fn xray(v: &Value) -> Result<Profile> {
             "wsSettings",
             "grpcSettings",
             "xhttpSettings",
+            "splithttpSettings",
             "tcpSettings",
         ] {
             if key != transport_key
@@ -344,49 +383,48 @@ fn xray(v: &Value) -> Result<Profile> {
             "httpupgrade" => upgrade(&stream["httpupgradeSettings"], false)?,
             "ws" => {
                 let ws = &stream["wsSettings"];
-                keys(ws, &["path", "host", "headers"])?;
-                let mut host = text(ws, "host");
-                if !ws["headers"].is_null() {
-                    keys(&ws["headers"], &["Host", "host"])?;
-                    if host.is_empty() {
-                        host = text(&ws["headers"], "Host");
-                        if host.is_empty() {
-                            host = text(&ws["headers"], "host");
-                        }
-                    }
+                keys(ws, &["path", "host", "headers", "heartbeatPeriod"])?;
+                let headers = &ws["headers"];
+                if !headers.is_null() {
+                    keys(headers, &["Host", "host"])?;
                 }
+                let mut hosts = [
+                    optional_str(ws, "host")?,
+                    optional_str(headers, "Host")?,
+                    optional_str(headers, "host")?,
+                ]
+                .into_iter()
+                .filter(|s| !s.is_empty());
+                let host = hosts.next();
+                if hosts.any(|h| Some(h) != host) {
+                    return Err("Указаны разные заголовки Host для WebSocket");
+                }
+                let path = optional_str(ws, "path")?;
                 Transport::Ws {
-                    path: if text(ws, "path").is_empty() {
-                        "/".into()
-                    } else {
-                        text(ws, "path")
-                    },
-                    host: (!host.is_empty()).then_some(host),
+                    path: if path.is_empty() { "/" } else { path }.into(),
+                    host: host.map(str::to_owned),
+                    heartbeat: crate::import::heartbeat(&text(ws, "heartbeatPeriod"))?,
                 }
             }
             "grpc" => {
                 let grpc = &stream["grpcSettings"];
-                keys(grpc, &["serviceName"])?;
-                Transport::Grpc {
-                    service_name: text(grpc, "serviceName"),
-                }
+                keys(grpc, &["serviceName", "authority", "mode", "multiMode"])?;
+                crate::import::grpc(
+                    optional_str(grpc, "serviceName")?,
+                    optional_str(grpc, "authority")?,
+                    grpc_mode(grpc)?,
+                )?
             }
             "xhttp" | "splithttp" => {
-                let x = &stream["xhttpSettings"];
+                let x = &stream[transport_key];
                 keys(x, &["path", "host", "mode"])?;
-                Transport::Xhttp {
-                    path: if text(x, "path").is_empty() {
-                        "/".into()
-                    } else {
-                        text(x, "path")
-                    },
-                    host: (!text(x, "host").is_empty()).then(|| text(x, "host")),
-                    mode: if text(x, "mode").is_empty() {
-                        "auto".into()
-                    } else {
-                        text(x, "mode")
-                    },
-                }
+                let path = optional_str(x, "path")?;
+                let host = optional_str(x, "host")?;
+                crate::import::xhttp(
+                    if path.is_empty() { "/" } else { path }.into(),
+                    (!host.is_empty()).then(|| host.into()),
+                    optional_str(x, "mode")?,
+                )?
             }
             _ => return Err("Транспорт Xray не поддерживается"),
         };
@@ -425,7 +463,17 @@ fn xray(v: &Value) -> Result<Profile> {
             }
             "reality" => {
                 let t = &stream["realitySettings"];
-                keys(t, &["serverName", "fingerprint", "publicKey", "shortId"])?;
+                keys(
+                    t,
+                    &[
+                        "serverName",
+                        "fingerprint",
+                        "publicKey",
+                        "shortId",
+                        "spiderX",
+                    ],
+                )?;
+                let spider = optional_str(t, "spiderX")?;
                 Tls::Reality {
                     server_name: text(t, "serverName"),
                     fingerprint: if text(t, "fingerprint").is_empty() {
@@ -435,6 +483,7 @@ fn xray(v: &Value) -> Result<Profile> {
                     },
                     public_key: text(t, "publicKey"),
                     short_id: text(t, "shortId"),
+                    spider_x: (!spider.is_empty()).then(|| spider.into()),
                 }
             }
             _ => return Err("Неизвестная защита Xray"),
@@ -538,6 +587,7 @@ fn sing(v: &Value) -> Result<Profile> {
                     .unwrap_or_else(|| "chrome".into()),
                 public_key: text(reality, "public_key"),
                 short_id: text(reality, "short_id"),
+                spider_x: None,
             }
         } else {
             Tls::Tls {
@@ -579,10 +629,13 @@ fn sing(v: &Value) -> Result<Profile> {
                         text(transport, "path")
                     },
                     host: (!host.is_empty()).then_some(host),
+                    heartbeat: None,
                 }
             }
             "grpc" => Transport::Grpc {
                 service_name: text(transport, "service_name"),
+                authority: None,
+                multi_mode: false,
             },
             _ => return Err("Транспорт sing-box не поддерживается"),
         };
@@ -675,6 +728,7 @@ pub(crate) fn clash(v: &Value) -> Result<Profile> {
             },
             public_key: text(t, "public-key"),
             short_id: text(t, "short-id"),
+            spider_x: None,
         };
     } else if yes(v, "tls") || p.protocol == Protocol::Trojan {
         p.tls = Tls::Tls {
@@ -700,6 +754,7 @@ pub(crate) fn clash(v: &Value) -> Result<Profile> {
                     text(t, "path")
                 },
                 host: (!text(h, "Host").is_empty()).then(|| text(h, "Host")),
+                heartbeat: None,
             }
         }
         "grpc" => {
@@ -707,6 +762,8 @@ pub(crate) fn clash(v: &Value) -> Result<Profile> {
             keys(t, &["grpc-service-name"])?;
             Transport::Grpc {
                 service_name: text(t, "grpc-service-name"),
+                authority: None,
+                multi_mode: false,
             }
         }
         _ => return Err("Транспорт Clash не поддерживается"),

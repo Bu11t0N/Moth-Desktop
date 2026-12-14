@@ -289,6 +289,7 @@ impl Subscription {
         self.quota = quota;
         self.last_success = Some(change.at);
         self.last_error = None;
+        self.skipped_links = 0;
         if change.count() == 0 && !change.metadata && !change.policy {
             return;
         }

@@ -164,8 +164,24 @@ pub(crate) fn vmess(text: &str) -> Result<Profile, &'static str> {
         serde_json::from_str(text).map_err(|_| "Некорректный VMess JSON")?;
     let obj = value.as_object().ok_or("Ожидается VMess JSON")?;
     let allowed = [
-        "v", "ps", "add", "port", "id", "aid", "scy", "net", "type", "host", "path", "tls", "sni",
-        "alpn", "fp",
+        "v",
+        "ps",
+        "add",
+        "port",
+        "id",
+        "aid",
+        "scy",
+        "net",
+        "type",
+        "host",
+        "path",
+        "tls",
+        "sni",
+        "alpn",
+        "fp",
+        "mode",
+        "authority",
+        "heartbeatPeriod",
     ];
     if obj.keys().any(|k| !allowed.contains(&k.as_str())) {
         return Err("VMess содержит неподдерживаемые параметры");
@@ -208,6 +224,25 @@ pub(crate) fn vmess(text: &str) -> Result<Profile, &'static str> {
         Url::parse(&format!("vmess://{address}:{port}")).map_err(|_| "Некорректный адрес VMess")?;
     let (host, port) = endpoint(&u)?;
     let network = v("net");
+    if !matches!(network.as_str(), "xhttp" | "splithttp" | "grpc") && !v("mode").is_empty()
+        || network != "grpc" && !v("authority").is_empty()
+        || network != "ws" && !v("heartbeatPeriod").is_empty()
+        || ["path", "host", "mode", "authority"].iter().any(|key| {
+            obj.get(*key).is_some_and(|s| {
+                !s.is_string() || s.as_str().is_some_and(|s| s.chars().any(char::is_control))
+            })
+        })
+    {
+        return Err("Некорректные параметры транспорта VMess");
+    }
+    let path = || {
+        if v("path").is_empty() {
+            "/".into()
+        } else {
+            v("path")
+        }
+    };
+    let front = || (!v("host").is_empty()).then(|| v("host"));
     let transport = match network.as_str() {
         "" | "tcp" | "raw" => {
             if !v("path").is_empty() || !v("host").is_empty() {
@@ -216,20 +251,30 @@ pub(crate) fn vmess(text: &str) -> Result<Profile, &'static str> {
             Transport::Tcp
         }
         "ws" => Transport::Ws {
-            path: if v("path").is_empty() {
-                "/".into()
-            } else {
-                v("path")
-            },
-            host: (!v("host").is_empty()).then(|| v("host")),
+            path: path(),
+            host: front(),
+            heartbeat: crate::import::heartbeat(&v("heartbeatPeriod"))?,
         },
+        "xhttp" | "splithttp" => crate::import::xhttp(path(), front(), &v("mode"))?,
+        "httpupgrade" => {
+            let path = path();
+            if !path.starts_with('/')
+                || path.len() > 2048
+                || v("host").len() > 253
+                || v("host").chars().any(char::is_whitespace)
+            {
+                return Err("Некорректные поля HTTPUpgrade");
+            }
+            Transport::HttpUpgrade {
+                path,
+                host: front(),
+            }
+        }
         "grpc" => {
             if !v("host").is_empty() {
                 return Err("Неподдерживаемый gRPC host");
             }
-            Transport::Grpc {
-                service_name: v("path"),
-            }
+            crate::import::grpc(&v("path"), &v("authority"), &v("mode"))?
         }
         _ => return Err("Этот транспорт VMess не поддерживается"),
     };
@@ -306,18 +351,42 @@ pub(crate) fn share(profile: &Profile) -> Result<String, &'static str> {
         let mut v = serde_json::json!({"v":"2","ps":profile.name,"add":profile.host,"port":profile.port,"id":profile.credential,"aid":0,"scy":profile.options.method});
         match &profile.transport {
             Transport::Tcp => v["net"] = "tcp".into(),
-            Transport::Ws { path, host } => {
-                v["net"] = "ws".into();
+            Transport::Ws { path, host, .. }
+            | Transport::HttpUpgrade { path, host }
+            | Transport::Xhttp { path, host, .. } => {
+                match &profile.transport {
+                    Transport::Xhttp { mode, .. } => {
+                        v["net"] = "xhttp".into();
+                        v["mode"] = mode.clone().into();
+                    }
+                    Transport::HttpUpgrade { .. } => v["net"] = "httpupgrade".into(),
+                    Transport::Ws { heartbeat, .. } => {
+                        v["net"] = "ws".into();
+                        if let Some(seconds) = heartbeat {
+                            v["heartbeatPeriod"] = (*seconds).into();
+                        }
+                    }
+                    _ => unreachable!(),
+                }
                 v["path"] = path.clone().into();
                 if let Some(host) = host {
                     v["host"] = host.clone().into();
                 }
             }
-            Transport::Grpc { service_name } => {
+            Transport::Grpc {
+                service_name,
+                authority,
+                multi_mode,
+            } => {
                 v["net"] = "grpc".into();
                 v["path"] = service_name.clone().into();
+                if let Some(authority) = authority {
+                    v["authority"] = authority.clone().into();
+                }
+                if *multi_mode {
+                    v["mode"] = "multi".into();
+                }
             }
-            _ => return Err("Транспорт VMess не поддерживается"),
         }
         match &profile.tls {
             Tls::None => {}

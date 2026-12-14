@@ -308,7 +308,7 @@ impl EngineSet {
                     .get(check_url)
                     .send()
                     .await
-                    .is_ok_and(|r| r.status().is_success())
+                    .is_ok_and(|r| crate::checks::healthy(&r))
                 && session.alive()
             {
                 return Ok(session);

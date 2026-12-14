@@ -36,6 +36,9 @@ fn fixture_links() -> Vec<String> {
         "type=httpupgrade&path=%2Fvpn&host=example.com",
         "type=ws&path=%2Fvpn&host=example.com",
         "type=grpc&serviceName=moth",
+        "type=grpc&serviceName=fixture&authority=front.invalid&mode=multi",
+        "type=ws&path=%2Ftest&heartbeatPeriod=15",
+        "type=splithttp&mode=packet-up&path=%2Ftest",
         "type=xhttp&mode=auto&path=%2Fvpn",
     ] {
         links.push(format!(
@@ -45,6 +48,7 @@ fn fixture_links() -> Vec<String> {
             "trojan://fixture-secret@example.com:443?security=tls&sni=example.com&{transport}"
         ));
     }
+    links.push(format!("{base}?security=reality&serverName=example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=abcd&spx=%2Fassets&type=xhttp"));
     links.push(format!("{base}?security=reality&sni=example.com&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=abcd&flow=xtls-rprx-vision"));
     links.push(
         "vless://c6b3a07a-8bf9-4a18-905b-ea41642633c3@127.0.0.1:443?security=none&type=tcp".into(),
@@ -143,7 +147,19 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
                 let mut buf = [0; 1024];
                 let _ = socket.read(&mut buf).await;
                 received.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let _=socket.write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                let status = if buf.starts_with(b"GET /custom ") {
+                    "200 OK"
+                } else {
+                    "204 No Content"
+                };
+                let _ = socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
             });
         }
     });
@@ -178,6 +194,8 @@ async fn real_vless_roundtrip_and_wrong_credential_failure() {
     let url = format!("http://127.0.0.1:{endpoint_port}/generate_204");
     let response = engines().probe_url(&profile, &url).await.unwrap();
     assert_eq!(response.profile_id, profile.id);
+    let custom = format!("http://127.0.0.1:{endpoint_port}/custom");
+    assert!(engines().probe_url(&profile, &custom).await.is_ok());
     // Exercise the production mixed-listener path with only loopback fixtures.
     // No global maintenance lease, TUN or OS proxy setting is created here.
     let reserved = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

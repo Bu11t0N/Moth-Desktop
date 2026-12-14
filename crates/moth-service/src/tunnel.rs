@@ -805,9 +805,11 @@ impl Controller {
                     if self.generation.load(Ordering::SeqCst) != expected {
                         return;
                     }
-                    if let Ok(Ok(measured)) =
-                        tokio::time::timeout(Duration::from_secs(15), engines.probe(candidate))
-                            .await
+                    if let Ok(Ok(measured)) = tokio::time::timeout(
+                        Duration::from_secs(15),
+                        engines.probe_with_health_url(candidate, &policy.health_url),
+                    )
+                    .await
                     {
                         if fastest
                             .as_ref()

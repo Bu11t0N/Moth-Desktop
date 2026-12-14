@@ -236,9 +236,7 @@ impl EngineSet {
                 return Err(EngineError::Process);
             }
             match client.get(check_url).send().await {
-                Ok(response)
-                    if response.status() == reqwest::StatusCode::NO_CONTENT && session.alive() =>
-                {
+                Ok(response) if crate::checks::healthy(&response) && session.alive() => {
                     return Ok(session)
                 }
                 #[cfg(test)]
