@@ -97,8 +97,7 @@ function live(): string {
   if (!available || !latest)
     return `<p role="status">${t("Нет доступных счётчиков вашей активной сессии. Нужна служба 0.3.5 и поддерживаемое ядро.", "No counters are available for your active session. Service 0.3.5 and a supported engine are required.")}</p>`;
   const s = latest;
-  const seconds = s.elapsedSeconds;
-  const elapsed = `${Math.floor(seconds / 3600)}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const elapsed = elapsedTime(s.elapsedSeconds);
   return `<div class="traffic-metrics"><div><span>${t("Загрузка", "Download")}</span><strong>${bytes(s.downloadPerSecond)}/s</strong></div><div><span>${t("Отдача", "Upload")}</span><strong>${bytes(s.uploadPerSecond)}/s</strong></div><div><span>${t("Получено", "Received")}</span><strong>${bytes(s.downloadedBytes)}</strong></div><div><span>${t("Отправлено", "Sent")}</span><strong>${bytes(s.uploadedBytes)}</strong></div><div><span>${t("Время сессии ядра", "Engine session time")}</span><strong>${elapsed}</strong></div></div>${chart()}
   <h2>${t("Активные соединения", "Active connections")} · ${s.connectionsTotal}</h2><p class="muted">${t("Показаны до 128 соединений. Имена процессов и адреса отображаются только при наличии данных ядра; в историю они не сохраняются.", "Up to 128 connections are shown. Process names and destinations appear only when supplied by the engine; they are not saved in history.")}</p>
   ${flows(s)}`;
@@ -438,6 +437,11 @@ export function trafficHtml(): string {
 }
 export function bindTraffic(element: HTMLElement): void {
   root = element;
+  if (element.querySelector("[data-session-live]")) {
+    nextAt = 0;
+    void poll();
+    return;
+  }
   const check = element.querySelector<HTMLInputElement>(
     "[data-history-enable]",
   );
@@ -541,10 +545,48 @@ export function bindTraffic(element: HTMLElement): void {
   nextAt = 0;
   historyAt = 0;
 }
+type SessionSummary = {
+  bytesPerSecond: number | null;
+  totalBytes: number;
+  elapsedSeconds: number;
+};
+function elapsedTime(seconds: number) {
+  return `${Math.floor(seconds / 3600)}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+async function updateHome(view: HTMLElement) {
+  const summary = await invoke<SessionSummary | null>("session_summary").catch(
+    () => null,
+  );
+  // A different page, connection, or owner may have replaced this view meanwhile.
+  if (!view.isConnected) return;
+  const valid = (n: unknown): n is number =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  const display = (target: string, value: string) => {
+    const node = view.querySelector(target);
+    if (node && node.textContent !== value) node.textContent = value;
+  };
+  display(
+    "[data-session-speed]",
+    valid(summary?.bytesPerSecond)
+      ? bytes(summary.bytesPerSecond) + t("/с", "/s")
+      : "—",
+  );
+  display(
+    "[data-session-total]",
+    valid(summary?.totalBytes) ? bytes(summary.totalBytes) : "—",
+  );
+  display(
+    "[data-session-time]",
+    valid(summary?.elapsedSeconds) ? elapsedTime(summary.elapsedSeconds) : "—",
+  );
+}
+
 async function poll(): Promise<void> {
+  const home = root?.querySelector<HTMLElement>("[data-session-live]");
   if (
     !native ||
-    !root?.querySelector("[data-traffic-view]") ||
+    (!home && !root?.querySelector("[data-traffic-view]")) ||
     document.visibilityState !== "visible" ||
     !windowFocused ||
     pending ||
@@ -553,6 +595,14 @@ async function poll(): Promise<void> {
     return;
   pending = true;
   nextAt = Date.now() + 1000;
+  if (home) {
+    try {
+      await updateHome(home);
+    } finally {
+      pending = false;
+    }
+    return;
+  }
   if (Date.now() - resourceAt > 4000) {
     resourceAt = Date.now();
     void invoke<NonNullable<typeof resource>>("resource_snapshot")

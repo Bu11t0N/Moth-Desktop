@@ -213,6 +213,12 @@ export function providerReminders(state: Snapshot) {
     ? `<aside class="provider-notice" role="status">${messages.join("")}</aside>`
     : "";
 }
+export function expiryDate(value?: number | null) {
+  if (!value || value < 0 || !Number.isFinite(value) || value > 8640000000000) return "";
+  return new Date(value * 1000).toLocaleDateString(currentLanguage(), {
+    day: "numeric", month: "short", year: "numeric",
+  });
+}
 function date(value?: number | null) {
   if (!value || value > 8640000000000) return "—";
   return new Date(value * 1000).toLocaleString(t("ru-RU", "en-US"));
@@ -247,13 +253,17 @@ export function subscriptionStats(s: Subscription, state: Snapshot) {
     [t("Осталось", "Remaining"), remaining],
     [t("Срок действия", "Expires"), date(expires)],
   ];
-  return `<dl class="provider-stats">${fields.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>
-    ${message ? `<p class="provider-notice" role="status">${message}</p>` : ""}
-    ${s.skippedLinks ? `<p class="provider-notice" role="status">${t("Пропущено неподдерживаемых или ошибочных ссылок", "Unsupported or invalid links skipped")}: ${s.skippedLinks}</p>` : ""}
+  const until = expiryDate(expires);
+  return `<div class="provider-overview"><details>
+      <summary>${t("Серверов: ", "Servers: ")}${s.profiles.length}${until ? " · " + t("до ", "until ") + until : ""}</summary>
+      <dl class="provider-stats">${fields.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>
     <div class="library-buttons">
       <span class="muted">${s.refreshHours ? t(`Каждые ${s.refreshHours} ч при работающем приложении`, `Every ${s.refreshHours} h while the app runs`) : t("Вручную", "Manual")}${s.vpnOnly ? t(" · Только через VPN", " · VPN only") : ""}</span>
-      ${s.hasProvider || s.lastChanged ? `<button class="button subtle" data-provider="${esc(s.id)}">${t("Провайдер и история", "Provider and history")}</button>` : ""}
-    </div>`;
+    </div></details>
+    ${s.hasProvider || s.lastChanged ? `<button class="button subtle" data-provider="${esc(s.id)}">${t("Провайдер и история", "Provider and history")}</button>` : ""}
+    </div>
+    ${message ? `<p class="provider-notice" role="status">${message}</p>` : ""}
+    ${s.skippedLinks ? `<p class="provider-notice" role="status">${t("Пропущено неподдерживаемых или ошибочных ссылок", "Unsupported or invalid links skipped")}: ${s.skippedLinks}</p>` : ""}`;
 }
 
 export function providerSettings(state: Snapshot) {

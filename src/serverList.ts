@@ -1,3 +1,5 @@
+import { icon } from "./artwork";
+import { escapeHtml as esc } from "./text";
 import {
   call,
   probe,
@@ -11,14 +13,6 @@ import { experiencePreferences, saveExperience, type ServerSort } from "./experi
 import "./serverList.css";
 
 const t = (ru: string, en: string) => (currentLanguage() === "en" ? en : ru);
-const esc = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
 const disabled = (v: boolean) => (v ? "disabled" : "");
 const checked = (v: boolean) => (v ? "checked" : "");
 const defaults: ServerFilter = {
@@ -46,11 +40,14 @@ const results = new Map<string, Measurement>();
 let probeOptionsKey = "";
 const modeOf = (state: Snapshot) => state.settings?.probeMode ?? "full";
 const reuseMs = (state: Snapshot) => (state.settings?.autoSelectReuseMinutes ?? 30) * 60_000;
-function syncProbeOptions(state: Snapshot) {
+function probeKey(state: Snapshot) {
   const mode = modeOf(state);
-  const next = JSON.stringify([mode, mode === "tcp" ? "" :
+  return JSON.stringify([mode, mode === "tcp" ? "" :
     state.settings?.probeUrl ?? state.settings?.healthUrl ?? "https://cp.cloudflare.com/generate_204",
     state.settings?.probeTimeoutMs ?? 12000]);
+}
+function syncProbeOptions(state: Snapshot) {
+  const next = probeKey(state);
   if (next !== probeOptionsKey) {
     results.clear();
     probeOptionsKey = next;
@@ -192,7 +189,29 @@ function list(state: Snapshot) {
   };
 }
 
-type Context = { busy: boolean; active: boolean; icon: string };
+// Same bands as Android's LatencyBand.kt. Use only a measured, matching probe.
+function latencyTone(ms?: number) {
+  return ms === undefined ? "" : ms < 150 ? "good" : ms <= 400 ? "medium" : "poor";
+}
+export function lastProbe(state: Snapshot, id: string) {
+  const result = results.get(id);
+  if (!result || result.latency === undefined || result.mode !== modeOf(state) ||
+      probeKey(state) !== probeOptionsKey) return;
+  const age = Date.now() - result.at;
+  if (age < 0 || age > reuseMs(state)) return;
+  return {
+    ms: result.latency,
+    tone: latencyTone(result.latency),
+    description: describe(result) + " · " + new Date(result.at).toLocaleString(currentLanguage()),
+  };
+}
+
+export function profileTags(p: Profile) {
+  const security = p.security === "Без TLS" ? t("Без TLS", "No TLS") : p.security;
+  return `<span class="tags"><span data-protocol="${esc(p.protocol)}">${esc(p.protocol)}</span><span>${esc(p.transport)}</span><span data-security="${esc(p.security)}">${esc(security)}</span></span>`;
+}
+
+type Context = { busy: boolean; active: boolean; subscriptions: string };
 export function serverListHtml(state: Snapshot, context: Context) {
   const {
     groups,
@@ -214,17 +233,15 @@ export function serverListHtml(state: Snapshot, context: Context) {
     const timestamp = result
       ? new Date(result.at).toLocaleString(currentLanguage())
       : "";
-    const security =
-      p.security === "Без TLS" ? t("Без TLS", "No TLS") : p.security;
     return `<article class="server-row ${p.id === state.selected ? "chosen" : ""}" data-server-id="${id}">
-      <div class="server-symbol">${context.icon}</div>
+      <div class="server-symbol">${icon("node")}</div>
       <div class="server-info">
         <h3 dir="auto">${esc(p.name)}</h3>
         <p><bdi>${esc(p.host)}:${p.port}</bdi> · <bdi translate="no">${esc(groups.get(owner(p))!)}</bdi></p>
-        <div class="tags"><span data-protocol="${esc(p.protocol)}">${esc(p.protocol)}</span><span>${esc(p.transport)}</span><span data-security="${esc(p.security)}">${esc(security)}</span></div>
+        ${profileTags(p)}
         ${result && result.latency === undefined && detailedIcons
           ? `<details class="probe-result"><summary aria-label="${t("Показать причину ошибки проверки", "Show probe failure reason")}" title="${esc(timestamp)}">ⓘ</summary><span translate="no">${esc(describe(result))}</span></details>`
-          : `<span class="probe-result" role="status" title="${esc(timestamp)}">${result && result.latency === undefined ? "—" : esc(describe(result))}</span>`}
+          : `<span class="probe-result" data-latency="${latencyTone(result?.latency)}" role="status" title="${esc(timestamp)}">${result && result.latency === undefined ? "—" : esc(describe(result))}</span>`}
       </div>
       <div class="server-row-actions">
         <button class="button subtle" data-favorite="${id}" aria-pressed="${favorites.has(p.id)}" aria-label="${favorites.has(p.id) ? "Убрать из избранного" : "В избранное"}">${favorites.has(p.id) ? "★" : "☆"}</button>
@@ -254,9 +271,9 @@ export function serverListHtml(state: Snapshot, context: Context) {
     state.selected &&
     (excluded.has(state.selected) || archived.has(state.selected));
   return `<div class="library-toolbar server-toolbar">
-      <label>Поиск <input id="server-search" type="search" value="${esc(query)}" placeholder="${t("Название, адрес или протокол", "Name, address or protocol")}"></label>
-      <label>${t("Группа", "Group")} <select id="server-scope"><option value="">${t("Все группы", "All groups")}</option>${Array.from(groups, ([key, name]) => (total.has(key) ? `<option translate="no" value="${esc(key)}" ${scope === key ? "selected" : ""}>${esc(name)}</option>` : "")).join("")}</select></label>
-      <label>Сортировка <select id="server-sort">${[
+      <label class="search-box">${icon("search")}<span class="visually-hidden">Поиск</span> <input id="server-search" aria-keyshortcuts="Control+f" type="search" value="${esc(query)}" placeholder="${t("Название, адрес или протокол", "Name, address or protocol")}"></label>
+      <label><span class="visually-hidden">${t("Группа", "Group")}</span> <select id="server-scope"><option value="">${t("Все группы", "All groups")}</option>${Array.from(groups, ([key, name]) => (total.has(key) ? `<option translate="no" value="${esc(key)}" ${scope === key ? "selected" : ""}>${esc(name)}</option>` : "")).join("")}</select></label>
+      <label><span class="visually-hidden">Сортировка</span> <select id="server-sort">${[
         ["source", "По подписке"],
         ["name", "По названию"],
         ["latency", "По задержке"],
@@ -266,10 +283,11 @@ export function serverListHtml(state: Snapshot, context: Context) {
             `<option value="${key}" ${sort === key ? "selected" : ""}>${title}</option>`,
         )
         .join("")}</select></label>
-      <label><input id="favorites-only" type="checkbox" ${checked(onlyFavorites)}> Избранное</label>
-      <label><input id="hide-unavailable" type="checkbox" ${checked(filter.hideUnavailable)} ${disabled(locked)}> ${t("Скрыть недоступные", "Hide unavailable")}</label>
-      <button class="button subtle" data-edit-filter ${disabled(locked)}>${t("Фильтр по названию", "Name filter")} · ${activeRules}</button>
+      <div class="filter-bar"><label class="pill-filter"><input id="favorites-only" type="checkbox" ${checked(onlyFavorites)}> Избранное</label>
+      <label class="pill-filter"><input id="hide-unavailable" type="checkbox" ${checked(filter.hideUnavailable)} ${disabled(locked)}> ${t("Скрыть недоступные", "Hide unavailable")}</label>
+      <button class="button subtle" data-edit-filter ${disabled(locked)}>${icon("filter")}${t("Фильтр по названию", "Name filter")} · ${activeRules}</button></div>
     </div>
+    ${context.subscriptions}
     <div class="server-group-bar">
       <strong data-visible-count aria-live="polite">${t("Показано", "Showing")} ${visible.length} / ${state.profiles.length}</strong>
       <div class="library-buttons">
@@ -557,6 +575,7 @@ export function bindServerList(
         ?.querySelector<HTMLElement>(".probe-result");
       if (label) {
         label.textContent = describe(result);
+        label.dataset.latency = latencyTone(result.latency);
         label.title = new Date(result.at).toLocaleString(currentLanguage());
       }
       job.done++;

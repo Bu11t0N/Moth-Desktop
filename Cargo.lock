@@ -2415,7 +2415,7 @@ dependencies = [
 
 [[package]]
 name = "moth-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -2433,7 +2433,7 @@ dependencies = [
 
 [[package]]
 name = "moth-desktop"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "arboard",
  "libc",
@@ -2460,7 +2460,7 @@ dependencies = [
 
 [[package]]
 name = "moth-engine"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "moth-core",
@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "moth-ipc"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "moth-core",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "moth-maintenance"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "moth-ipc",
@@ -2506,7 +2506,7 @@ dependencies = [
 
 [[package]]
 name = "moth-platform"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "moth-core",
@@ -2521,7 +2521,7 @@ dependencies = [
 
 [[package]]
 name = "moth-service"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "libc",
  "moth-core",
@@ -2537,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "moth-update"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",

@@ -1,5 +1,11 @@
 # Status
 
+## 0.4.3 · Desktop layout
+
+- The left navigation keeps seven sections. Home links to traffic counters, the selected subscription and server search. Settings links to the existing forms without opening a separate page.
+- Home requests only the current owner's session totals and rates from the running service, not connection rows. It does not sample traffic history. Missing counters appear as dashes.
+- Browser tests cover the 800×600 minimum, light, dark and AMOLED themes and English/Russian labels with a test service adapter. Native Windows WebView2 and live tunnel acceptance are separate checks.
+
 ## 0.4.2
 
 See the [changelog](../CHANGELOG.md) and [Android settings coverage](desktop-settings-042.md). Desktop does not yet support every Android setting or provider. This release is Windows-only and manually installed; Ubuntu remains on 0.4.1. The signed release workflow requires all Windows acceptance jobs.

@@ -147,6 +147,53 @@ pub async fn close_flows(session: String, tokens: Vec<uuid::Uuid>) -> Result<usi
     }
     Err("flowsUnavailable".into())
 }
+// Home exposes only totals, never connection rows or the session ID. Do not call
+// traffic_snapshot: its history sampler is restricted to the Traffic page.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    bytes_per_second: Option<u64>,
+    total_bytes: u64,
+    elapsed_seconds: u64,
+}
+
+impl From<&moth_ipc::TrafficSnapshot> for SessionSummary {
+    fn from(sample: &moth_ipc::TrafficSnapshot) -> Self {
+        Self {
+            bytes_per_second: sample
+                .upload_per_second
+                .zip(sample.download_per_second)
+                .map(|(up, down)| up.saturating_add(down)),
+            total_bytes: sample
+                .uploaded_bytes
+                .saturating_add(sample.downloaded_bytes),
+            elapsed_seconds: sample.elapsed_seconds,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn session_summary(app: tauri::AppHandle) -> Option<SessionSummary> {
+    let main = app.get_webview_window("main")?;
+    if !main.is_visible().ok()? || !main.is_focused().ok()? {
+        return None;
+    }
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let reply = tokio::time::timeout(
+            Duration::from_secs(2),
+            moth_ipc::ServiceClient::production().call(moth_ipc::Command::Traffic {}),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        if let moth_ipc::Reply::Traffic(sample) = reply.result {
+            return Some(SessionSummary::from(&sample));
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub async fn traffic_snapshot(app: tauri::AppHandle) -> Result<moth_ipc::TrafficSnapshot, String> {
     if app
@@ -300,4 +347,29 @@ fn cpu_millis() -> Option<u64> {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn cpu_millis() -> Option<u64> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn home_summary_only_exposes_totals_and_requires_both_rates() {
+        let mut sample = moth_ipc::TrafficSnapshot {
+            session: "hidden".into(),
+            elapsed_seconds: 30,
+            uploaded_bytes: 32,
+            downloaded_bytes: 68,
+            upload_per_second: None,
+            download_per_second: Some(12),
+            connections_total: 4,
+            connections: vec![],
+        };
+        let summary = serde_json::to_value(SessionSummary::from(&sample)).unwrap();
+        assert_eq!(
+            summary,
+            serde_json::json!({"elapsedSeconds":30,"totalBytes":100,"bytesPerSecond":null})
+        );
+        sample.upload_per_second = Some(8);
+        assert_eq!(SessionSummary::from(&sample).bytes_per_second, Some(20));
+    }
 }

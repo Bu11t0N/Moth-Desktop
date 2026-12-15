@@ -30,20 +30,15 @@
   margin-top: 5px;
   padding: 10px;
   border-radius: 8px;
-  border: 1px solid #536054;
+  border: 1px solid var(--border);
   font: inherit;
   color: inherit;
-  background: #131713;
+  background: var(--surface);
 }
-[data-theme="light"]
-  :is(#hwid-dialog, #source-dialog)
-  :is(input:not([type="checkbox"]), select) {
-  color: #17241a;
-  background: #fff;
-}
+
 :is(#hwid-dialog, #provider-details, #source-dialog) details {
   padding: 12px;
-  border: 1px solid #8da78f52;
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 :is(#hwid-dialog, #provider-details, #source-dialog) summary {

@@ -6,20 +6,19 @@ Moth Desktop is the Windows and Ubuntu client for [Moth](https://github.com/Bu11
 Connect through a system VPN or run an authenticated HTTP/SOCKS proxy for selected
 applications. You need your own server or subscription.
 
-[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.2/Moth-0.4.2-windows-x64-setup.exe) · [Ubuntu 24.04 x64 (0.4.1)](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.2)
+[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.3/Moth-0.4.3-windows-x64-setup.exe) · [Ubuntu 24.04 x64 (0.4.1)](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.3)
 
-## What's new in 0.4.2
+## What's new in 0.4.3
 
-- Import a Moth for Android backup with a preview. Merge it with your library or replace it, with an undo option.
-- Set subscription schedules per source or require the VPN for selected updates.
-- Configure server and tunnel checks separately. Review routing rules, daily traffic and active connections.
-- Customize the appearance and tray counters. Read changelogs and licenses offline.
+- Redesigned Home with the Android moth, a dedicated connection area and live session counters.
+- Kept desktop navigation on the left and refreshed the server list and settings.
+- Preserved light, dark and AMOLED themes and English and Russian.
 
 **Android compatibility is still partial.** See [which settings carry over](docs/desktop-settings-042.md) and [engine limits](docs/ENGINES.md).
 
 ## Install or upgrade
 
-0.4.2 is a Windows-only release. Download the installer from GitHub to upgrade;
+0.4.3 is a Windows-only release. Download the installer from GitHub to upgrade;
 it is not delivered by the built-in updater. Ubuntu remains on 0.4.1.
 
 Back up your library with a password before upgrading. Disconnect and quit Moth

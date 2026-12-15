@@ -26,17 +26,17 @@ test("developer threshold applies through IPC and crash view omits extra fields"
           return panic
             ? {
                 at: 1700000000,
-                version: "0.4.2",
+                version: "0.4.3",
                 platform: "linux",
                 raw: "private-url-token",
               }
             : null;
         if (cmd === "diagnostic_snapshot")
-          return { version: "0.4.2", platform: "linux", events: [] };
+          return { version: "0.4.3", platform: "linux", events: [] };
         return {
           profiles: [],
           selected: null,
-          version: "0.4.2",
+          version: "0.4.3",
           engines: [],
           capabilities: {
             platform: "linux",
@@ -49,7 +49,7 @@ test("developer threshold applies through IPC and crash view omits extra fields"
     };
   });
   await page.goto("/");
-  await expect(page.locator(".build-badge")).toHaveText("0.4.2");
+  await expect(page.locator(".build-badge")).toHaveText("0.4.3");
   await page.locator('[data-page="diagnostics"]').click();
   await expect(page.locator("[data-crash-text]")).toContainText(
     "2023-11-14T22:13:20.000Z",
@@ -65,7 +65,7 @@ test("developer threshold applies through IPC and crash view omits extra fields"
   await page.locator("[data-crash-clear]").click();
   await expect(page.locator("[data-crash-status]")).toHaveText("Записей нет");
   await page.reload();
-  await expect(page.locator(".build-badge")).toHaveText("0.4.2");
+  await expect(page.locator(".build-badge")).toHaveText("0.4.3");
   await page.locator('[data-page="diagnostics"]').click();
   await expect(page.locator("[data-log-capture]")).toHaveValue("VERBOSE");
 });

@@ -1,3 +1,5 @@
+import { icon } from "./artwork";
+import { escapeHtml as escape } from "./text";
 import {
   bindClientLinks,
   clientServerDialog,
@@ -9,26 +11,23 @@ import { call, type Snapshot } from "./api";
 import { bindProvider, setupSourceAgent, providerDialogs, refreshOptions, sourcePreview, subscriptionStats } from "./provider";
 import { serverListHtml } from "./serverList";
 
-const escape = (s: string) =>
-  s.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
 const pendingRefresh = new Set<string>();
 type Context = {
   busy: boolean;
   active: boolean;
-  icon: string;
 };
 
 export function libraryHtml(state: Snapshot, context: Context): string {
   const sources = state.subscriptions || [];
-  return `<div class="page-heading"><div><p class="eyebrow">ПРОФИЛИ</p><h1>Серверы</h1><p class="muted">Ссылки серверов и подписки провайдеров</p></div><div class="library-buttons"><button class="button" data-import>Добавить сервер</button><button class="button" data-source-add>Добавить подписку</button><button class="button subtle" data-hwid>HWID устройства</button></div></div>
-  <section class="subscription-list" aria-label="Подписки">${sources.map((s) => `<article class="settings-card"><div class="card-top"><h2>${escape(s.name)}</h2><div class="library-buttons"><button class="button subtle" data-source-refresh="${s.id}" ${context.busy || pendingRefresh.size ? "disabled" : ""}>${pendingRefresh.has(s.id) ? "Обновляем…" : "Обновить"}</button><button class="button subtle" data-source-clash="${s.id}">Clash YAML</button><button class="button subtle" data-source-edit="${s.id}">Изменить</button><button class="delete" data-source-delete="${s.id}" ${context.active && s.profiles.includes(state.selected || "") ? "disabled" : ""}>Удалить</button></div></div>${subscriptionStats(s,state)}${s.lastError ? `<p class="error" role="alert">${escape(s.lastError)}</p>` : ""}</article>`).join("")}</section>
-  ${serverListHtml(state, context)}
+  const subscriptions = sources.length ? `<section class="subscription-list" aria-label="Подписки">${sources.map((s) => `<article class="settings-card"><div class="card-top"><h2>${escape(s.name)}</h2><div class="library-buttons"><button class="button subtle" data-source-refresh="${escape(s.id)}" ${context.busy || pendingRefresh.size ? "disabled" : ""}>${pendingRefresh.has(s.id) ? "Обновляем…" : "Обновить"}</button><button class="button subtle" data-source-clash="${escape(s.id)}">Clash YAML</button><button class="button subtle" data-source-edit="${escape(s.id)}">Изменить</button><button class="delete" data-source-delete="${escape(s.id)}" ${context.active && s.profiles.includes(state.selected || "") ? "disabled" : ""}>Удалить</button></div></div>${subscriptionStats(s,state)}${s.lastError ? `<p class="error" role="alert">${escape(s.lastError)}</p>` : ""}</article>`).join("")}</section>` : "";
+  return `<div class="page-heading"><h1>Серверы</h1>
+    <div class="library-buttons">
+      <button class="button" data-import>${icon("plus")} Добавить сервер</button>
+      <button class="button subtle" data-source-add>Добавить подписку</button>
+      <button class="button subtle" data-hwid>HWID устройства</button>
+    </div>
+  </div>
+  ${serverListHtml(state, { ...context, subscriptions })}
   ${providerDialogs(state)}
   <dialog id="source-delete"><form method="dialog"><h2>Удалить подписку и её серверы?</h2><p>У провайдера подписка продолжит действовать.</p><div class="dialog-actions"><button value="cancel" class="button subtle">Отмена</button><button value="delete" class="button">Удалить</button></div></form></dialog>`;
 }

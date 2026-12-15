@@ -2,6 +2,12 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## [0.4.3](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.3)
+
+- Redesigned Home with the Android moth, a dedicated connection area and live session counters.
+- Kept desktop navigation on the left and refreshed the server list and settings.
+- Preserved light, dark and AMOLED themes and English and Russian.
+
 ## [0.4.2](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.2)
 
 - Separate server checks from active tunnel checks. Set check timeouts, DNS and HTTPS presets, and review routing rules before importing them.

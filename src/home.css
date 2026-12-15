@@ -1,0 +1,376 @@
+/* Connection is the primary action; the cards at right are shortcuts. */
+.view-home .content {
+  display: flex;
+  flex-direction: column;
+  max-width: 1170px;
+}
+.overview {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(345px, 1fr);
+  gap: clamp(18px, 3vw, 54px);
+  align-items: center;
+  padding-bottom: clamp(24px, 6vh, 70px);
+}
+.connection-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  isolation: isolate;
+}
+.moth {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.moth .vein {
+  stroke: var(--canvas);
+  stroke-width: 1.3;
+  stroke-opacity: 0.28;
+}
+.moth .body-outline {
+  stroke: var(--canvas);
+  stroke-width: 1.6;
+  stroke-opacity: 0.5;
+}
+.moth-stage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: min(100%, clamp(190px, 32vh, 290px));
+  aspect-ratio: 1;
+  margin-bottom: 11px;
+  --halo: light-dark(#6f87a0, #9fb4c8);
+  --light: 10%;
+  color: light-dark(#9e9e9e, #8a8a8a);
+}
+.moth-stage::before {
+  content: "";
+  position: absolute;
+  inset: -36%;
+  z-index: -1;
+  --glow: color-mix(in srgb, var(--halo) var(--light), transparent);
+  background: radial-gradient(
+    closest-side,
+    var(--glow),
+    color-mix(in srgb, var(--glow) 55%, transparent) 45%,
+    color-mix(in srgb, var(--glow) 18%, transparent) 75%,
+    transparent
+  );
+}
+.moth-stage .fore-wing,
+.moth-stage .hind-wing {
+  transform-origin: 51px 44px;
+}
+[data-state="rest"] .fore-wing {
+  transform: rotate(32deg) scaleX(0.8);
+}
+[data-state="rest"] .hind-wing {
+  transform: rotate(12deg) scaleX(0.85);
+}
+[data-state="pending"] .moth-stage {
+  color: var(--ink);
+  --halo: light-dark(#f2994a, #ffb45e);
+  --light: 20%;
+}
+[data-state="pending"] .fore-wing {
+  animation: beat 0.52s ease-in-out infinite alternate;
+}
+[data-state="pending"] .hind-wing {
+  animation: beat 0.52s ease-in-out infinite alternate;
+  animation-delay: -0.04s;
+}
+[data-state="online"] .moth-stage {
+  color: var(--ink);
+  --halo: light-dark(#f5b54a, #ffe6b8);
+  --light: 21%;
+}
+[data-state="online"] .moth-stage .moth {
+  animation: glide 5.2s ease-in-out infinite;
+}
+@keyframes beat {
+  to {
+    transform: rotate(20deg) scaleX(0.65);
+  }
+}
+@keyframes glide {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.connection-card h2 {
+  font-size: clamp(23px, 2.4vw, 32px);
+  font-weight: 550;
+  line-height: 1.25;
+}
+.card-description {
+  margin: 9px 0 24px;
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 38ch;
+  overflow-wrap: anywhere;
+}
+.connect {
+  min-height: 51px;
+  min-width: min(230px, 100%);
+  border-radius: 20px;
+  padding: 13px 22px;
+  font-size: 16px;
+  font-weight: 600;
+  gap: 10px;
+}
+[data-state="online"] .connect {
+  background: var(--surface);
+  color: var(--ink);
+}
+[data-state="online"] .connect:hover:not(:disabled) {
+  background: var(--raised);
+}
+.protection-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 17px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.protection-note .icon {
+  width: 15px;
+  height: 15px;
+}
+.right-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.summary-card {
+  width: 100%;
+  min-width: 0;
+  background: var(--card);
+  border-radius: 24px;
+  text-align: left;
+  color: var(--ink);
+}
+.summary-card:hover {
+  background: var(--surface);
+}
+.session {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-block: 22px;
+}
+.session-cell {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-align: center;
+  line-height: 1.25;
+}
+.session-cell + .session-cell {
+  border-left: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+}
+.metric-label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.metric-label .icon {
+  width: 15px;
+  height: 15px;
+}
+.session-cell strong {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  font-size: clamp(15px, 1.6vw, 22px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.summary-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 21px 20px;
+}
+.glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--ink);
+}
+.glyph .icon {
+  width: 22px;
+  height: 22px;
+}
+.row-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.row-copy strong {
+  font-size: 16px;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.row-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+.summary-row > .icon {
+  color: var(--muted);
+  width: 17px;
+}
+.summary-row:hover > .icon {
+  color: var(--ink);
+}
+.latency {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 7px;
+  color: var(--soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-directory {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 8px;
+  margin-bottom: 32px;
+}
+.settings-directory h2 {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  margin-bottom: 14px;
+  color: var(--soft);
+}
+.settings-directory .summary-row {
+  border-radius: var(--radius);
+  margin-top: 10px;
+  padding-block: 17px;
+}
+.settings-section {
+  position: relative;
+  scroll-margin-top: 16px;
+  outline: none;
+}
+.settings-section .settings-card > h2:first-child {
+  margin-right: 38px;
+}
+.back-to-index {
+  position: absolute;
+  top: 15px;
+  right: 17px;
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+}
+.back-to-index:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+.back-to-index .icon {
+  width: 17px;
+  height: 17px;
+}
+#settings-index {
+  outline: none;
+  scroll-margin-top: 12px;
+}
+@media (max-width: 1010px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr) minmax(314px, 1.05fr);
+    gap: 18px;
+  }
+  .summary-card {
+    border-radius: 19px;
+  }
+  .summary-row {
+    padding: 17px 15px;
+    gap: 10px;
+  }
+  .glyph {
+    width: 35px;
+    height: 35px;
+    border-radius: 12px;
+  }
+  .glyph .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .row-meta {
+    font-size: 12px;
+  }
+  .row-copy strong {
+    font-size: 14px;
+  }
+  .metric-label {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .metric-label .icon {
+    width: 13px;
+    height: 13px;
+  }
+  .protection-note {
+    font-size: 11px;
+  }
+  .connect {
+    font-size: 15px;
+    min-width: min(205px, 100%);
+  }
+  .settings-directory {
+    gap: 12px;
+  }
+}
+@media (max-height: 680px) {
+  .moth-stage {
+    width: min(100%, 28vh);
+    margin-bottom: 5px;
+  }
+  .overview {
+    padding-bottom: 10px;
+  }
+  .card-description {
+    margin-bottom: 18px;
+    font-size: 13px;
+  }
+  .connect {
+    min-height: 44px;
+  }
+  .protection-note {
+    margin-top: 12px;
+  }
+  .settings-directory .summary-row {
+    padding-block: 13px;
+  }
+}
+@media (max-width: 680px) {
+  .overview,
+  .settings-directory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .right-column {
+    padding-top: 12px;
+  }
+  .moth-stage {
+    width: min(42vw, 210px);
+  }
+}

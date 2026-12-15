@@ -146,7 +146,7 @@ try {
         $hash=(Get-FileHash -LiteralPath (Join-Path $data 'profiles.dpapi') -Algorithm SHA256).Hash
         if ($originalProfileHash -and $hash -cne $originalProfileHash) { throw 'Updater modified account-bound DPAPI bytes.' }
         $originalProfileHash=$hash
-        $expected=if($case -eq 'success'){'0.4.2'}else{'0.3.8'}
+        $expected=if($case -eq 'success'){'0.4.3'}else{'0.3.8'}
         $health=(& (Join-Path $root 'moth-service.exe') --status) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $health.version -ne $expected -or @($health.engines | Where-Object {-not $_.available}).Count) { throw 'Installed GUI/service/core version verification failed.' }
         $guiProcess.Dispose();$guiProcess=$null

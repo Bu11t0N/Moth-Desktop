@@ -36,7 +36,7 @@ async function setup(page: Page) {
           w.connectedServer = args!.id;
           return { phase: "connected", ownedByCaller: true, error: null };
         }
-        if (cmd === "service_status") return { version: "0.4.2", protocol: 2, systemTunnel: true, engines: [] };
+        if (cmd === "service_status") return { version: "0.4.3", protocol: 2, systemTunnel: true, engines: [] };
         if (cmd === "probe_server") {
           w.peakChecks = Math.max(w.peakChecks, ++w.activeChecks);
           await new Promise((resolve) => setTimeout(resolve, 120));
@@ -48,7 +48,7 @@ async function setup(page: Page) {
             id, name: "Synthetic " + id, host: "s" + id + ".invalid",
             port: 443, protocol: "VLESS", security: "TLS", transport: "TCP",
           })),
-          selected, engines: [], version: "0.4.2", settings: w.settings,
+          selected, engines: [], version: "0.4.3", settings: w.settings,
           capabilities: { platform: "windows", secureStorage: true, systemTunnel: true, killSwitch: false },
         };
       },

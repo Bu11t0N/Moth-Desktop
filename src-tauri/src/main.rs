@@ -690,6 +690,7 @@ fn main() {
             crash_log::clear_crash_record,
             guard::egress_guard_status,
             traffic::close_flows,
+            traffic::session_summary,
             traffic::traffic_snapshot,
             traffic::resource_snapshot,
             traffic::traffic_history,

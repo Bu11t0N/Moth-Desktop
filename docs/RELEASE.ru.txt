@@ -1,29 +1,17 @@
-Moth Desktop 0.4.2
+Moth Desktop 0.4.3
 
-English
+## English
 
-• Import Moth for Android backups with a preview, merge or replace, and undo.
-• Schedule each subscription separately or require the VPN for selected refreshes.
-• Configure server and tunnel checks separately and preview routing rules before import.
-• Customize theme, language, server sorting and tray counters. Review daily traffic and active connections.
-• Read changelogs and licenses offline.
+- Redesigned Home with the Android moth, a dedicated connection area and live session counters.
+- Kept desktop navigation on the left and refreshed the server list and settings.
+- Preserved light, dark and AMOLED themes and English and Russian.
 
-Mobile data profiles and VPN tethering are not included. Some Android profiles and settings remain unsupported.
+Windows x64 only. Download the installer and run it over the previous version. The in-app updater does not deliver this release. Ubuntu stays on 0.4.1.
 
-Русский
+## Русский
 
-• Импорт бэкапов Moth для Android с предпросмотром, объединением или заменой и отменой.
-• Расписание отдельно для каждой подписки и обновление выбранных подписок только через VPN.
-• Раздельная настройка проверок серверов и туннеля и предпросмотр правил маршрутизации.
-• Настройки темы, языка, сортировки и счётчиков в трее, трафик по дням и активные соединения.
-• Список изменений и лицензии доступны без интернета.
+- Новая главная: мотылёк из Android, отдельный блок подключения и показатели текущего сеанса.
+- Меню осталось слева. Обновлены список серверов и навигация настроек.
+- Сохранены светлая, тёмная и AMOLED-темы, русский и английский языки.
 
-Мобильные профили и раздача VPN не перенесены. Часть профилей и настроек Android пока не поддерживается.
-
-Windows x64: Moth-0.4.2-windows-x64-setup.exe
-This release is Windows-only and must be installed manually. Ubuntu remains on 0.4.1.
-Этот выпуск только для Windows и устанавливается вручную. Для Ubuntu остаётся 0.4.1.
-
-Before upgrading, back up your library, disconnect, and quit Moth from the tray. Check manual downloads against SHA256SUMS. Update signatures are not Windows Authenticode.
-
-Перед обновлением сохраните библиотеку, отключите VPN и завершите Moth через трей. Сверяйте ручные загрузки по SHA256SUMS. Подпись обновления не заменяет Windows Authenticode.
+Только Windows x64. Скачайте установщик и запустите поверх предыдущей версии. Через встроенное обновление этот выпуск недоступен. Ubuntu остаётся на 0.4.1.

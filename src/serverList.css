@@ -1,19 +1,69 @@
 .library-toolbar.server-toolbar {
-  margin: 20px 0 14px;
-  padding: 14px 0;
-  border-block: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  gap: 10px;
+  margin: 0 0 18px;
 }
-.server-toolbar label,
-.server-toolbar select,
-.server-toolbar input[type="search"] {
-  max-width: 100%;
+.server-toolbar label {
   min-width: 0;
+  margin: 0;
 }
 .server-toolbar select {
-  max-width: min(230px, 52vw);
+  max-width: min(220px, 19vw);
+  width: 100%;
+  height: 43px;
+}
+.server-toolbar .search-box {
+  position: relative;
+}
+.search-box .icon {
+  position: absolute;
+  left: 15px;
+  pointer-events: none;
+  color: var(--muted);
+}
+.library-toolbar #server-search {
+  border-radius: 14px;
+  padding-left: 45px;
+  width: 100%;
+  min-width: 0;
+  height: 43px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+.server-toolbar .pill-filter,
+.server-toolbar [data-edit-filter] {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--soft);
+  border-radius: 13px;
+  min-height: 34px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font-size: 12px;
+  gap: 6px;
+  justify-content: center;
+}
+.server-toolbar .pill-filter input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.server-toolbar .pill-filter:has(:checked),
+.server-toolbar .pill-filter:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+.server-toolbar .filter-bar {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 .server-group-bar,
-.server-group .server-row-actions,
+.server-row-actions,
 #server-filter .keyword-add,
 .server-keywords > div {
   display: flex;
@@ -33,65 +83,233 @@
 .server-group-bar h2 small {
   margin-inline-start: 6px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
+  color: var(--muted);
 }
-.server-group .server-list {
+.server-group-bar strong {
+  font-weight: 550;
+}
+.server-list {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin-top: 10px;
   gap: 8px;
 }
-.server-group .server-row {
-  padding: 14px;
-  gap: 12px;
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 16px;
   flex-wrap: wrap;
+  background: var(--card);
+  border-radius: var(--radius);
 }
-.server-group .server-info {
-  flex: 1 1 220px;
+.server-row.chosen {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--muted);
 }
-.server-group .server-row-actions {
+.server-symbol {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.server-info {
+  min-width: 0;
+  flex: 1 1 175px;
+  overflow-wrap: anywhere;
+}
+.server-info h3 {
+  font-size: 15px;
+  line-height: 1.35;
+}
+.server-info p {
+  margin-block: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.server-row.chosen .server-info p,
+.server-row.chosen .tags {
+  color: var(--soft);
+}
+.server-row-actions {
   gap: 6px;
 }
-.server-group .server-row-actions .button {
-  padding: 8px 10px;
+.view-servers :is(.server-row, .server-group-bar, .subscription-list) .button,
+.subscription-list .delete {
+  min-height: 34px;
+  padding: 8px 11px;
   font-size: 12px;
+  border-radius: 12px;
+}
+.server-row .button:is([data-favorite], [data-server-actions]) {
+  background: transparent;
+  min-width: 34px;
+}
+.server-row .button[data-favorite] {
+  font-size: 20px;
+  line-height: 1;
+  padding: 3px;
+}
+.server-row.chosen .button[data-select] {
+  background: var(--ink);
+  color: var(--canvas);
+}
+.server-row .button[data-server-actions] {
+  letter-spacing: 1px;
+}
+.server-row .button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.probe-result:not(:empty) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--soft);
+  margin-left: 10px;
   overflow-wrap: anywhere;
-  max-width: 100%;
 }
-.server-group .probe-result:not(:empty) {
+.probe-result[open] {
   display: block;
-  margin-top: 8px;
-  font-size: 12px;
-  color: inherit;
-  text-align: start;
-  max-width: 100%;
+  margin-left: 0;
 }
-.server-group .tags span {
-  font-size: 11px;
+[data-latency]:not([data-latency=""]):not(:empty)::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--signal);
 }
-.server-group .tags [data-protocol] {
-  color: light-dark(#11508c, #9cc8ff);
+[data-latency="good"] {
+  --signal: light-dark(#0e6e31, #4cd07d);
 }
-.server-group
-  .tags
-  :is([data-protocol="Trojan"], [data-protocol="Shadowsocks"]) {
-  color: light-dark(#724097, #d6b1ff);
+[data-latency="medium"] {
+  --signal: light-dark(#815300, #ffc247);
 }
-.server-group
-  .tags
-  :is([data-protocol="Hysteria2"], [data-protocol="TUIC v5"]) {
-  color: light-dark(#066062, #8fd4da);
+[data-latency="poor"] {
+  --signal: light-dark(#b02020, #ff6b6b);
 }
-.server-group .tags [data-security="Без TLS"] {
-  color: light-dark(#914900, #f0bd85);
+.tags {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
 }
-.server-group .tags [data-security="Reality"] {
-  color: light-dark(#126749, #94e1bc);
+.tags span + span::before {
+  content: "·";
+  margin-inline: 5px;
+  color: var(--muted);
 }
-.server-group .tags [data-security="TLS"] {
-  color: light-dark(#345d25, #c0dd9e);
+.tags [data-protocol] {
+  color: light-dark(#6d4c41, #bcaaa4);
 }
-.server-group .server-row-actions [aria-pressed="true"] {
+.tags [data-protocol="VLESS" i] {
+  color: light-dark(#00695c, #4db6ac);
+}
+.tags [data-protocol="Trojan" i] {
+  color: light-dark(#6a42b8, #b39ddb);
+}
+.tags [data-protocol="Shadowsocks" i] {
+  color: light-dark(#a0285e, #f48fb1);
+}
+.tags [data-protocol^="Hysteria" i] {
+  color: light-dark(#7a4f00, #ffb74d);
+}
+.tags [data-protocol="VMess" i] {
+  color: light-dark(#8a4b2f, #d7a189);
+}
+.tags [data-protocol="AnyTLS" i] {
+  color: light-dark(#3f51b5, #9fa8da);
+}
+.tags [data-protocol="WireGuard" i] {
+  color: light-dark(#8e24aa, #ce93d8);
+}
+.tags [data-security="Без TLS"] {
+  color: light-dark(#b71c1c, #ef9a9a);
+}
+.tags [data-security="Reality" i] {
+  color: light-dark(#1e6b23, #81c784);
+}
+.tags [data-security="TLS" i] {
+  color: light-dark(#0f5aae, #64b5f6);
+}
+.server-row-actions [aria-pressed="true"] {
   color: light-dark(#805319, #f4c572);
+}
+.subscription-list .settings-card {
+  padding: 14px 18px;
+  margin: 0;
+}
+.subscription-list .card-top {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.subscription-list .card-top h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.subscription-list .library-buttons {
+  gap: 6px;
+}
+.provider-overview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.provider-overview details {
+  min-width: 0;
+}
+.provider-overview summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+.provider-overview details[open] {
+  flex-basis: 100%;
+}
+.view-servers .subscription-list {
+  margin-bottom: 18px;
+  gap: 10px;
+}
+@media (max-width: 970px) {
+  .view-servers .page-heading .library-buttons {
+    gap: 6px;
+  }
+  .server-symbol {
+    display: none;
+  }
+  .server-row {
+    gap: 8px;
+    padding: 12px;
+  }
+  .server-row-actions {
+    gap: 2px;
+  }
+  .view-servers .server-row .button {
+    padding-inline: 7px;
+  }
+  .server-toolbar .pill-filter,
+  .server-toolbar [data-edit-filter] {
+    padding-inline: 10px;
+  }
+  .server-toolbar select {
+    max-width: 150px;
+  }
+}
+@media (max-width: 760px) {
+  .library-toolbar.server-toolbar {
+    display: flex;
+  }
+  .server-toolbar .search-box {
+    flex: 1 1 100%;
+  }
 }
 #server-filter {
   max-width: min(530px, 94vw);
@@ -135,15 +353,4 @@
 }
 [data-check-notice] {
   overflow-wrap: anywhere;
-}
-@media (max-width: 800px) {
-  .content .page-heading:has([data-source-add]) {
-    flex-wrap: wrap;
-  }
-  .server-group .server-symbol {
-    display: none;
-  }
-  .server-group .server-row-actions {
-    flex-basis: 100%;
-  }
 }
