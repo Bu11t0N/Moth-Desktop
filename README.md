@@ -6,7 +6,7 @@ Moth Desktop is the Windows and Ubuntu client for [Moth](https://github.com/Bu11
 Connect through a system VPN or run an authenticated HTTP/SOCKS proxy for selected
 applications. You need your own server or subscription.
 
-[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.3/Moth-0.4.3-windows-x64-setup.exe) · [Ubuntu 24.04 x64 (0.4.1)](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.1/Moth-0.4.1-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.3)
+[Windows x64 installer](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.3/Moth-0.4.3-windows-x64-setup.exe) · [Ubuntu 24.04 x64](https://github.com/Bu11t0N/Moth-Desktop/releases/download/v0.4.3/Moth-0.4.3-linux-x64.deb) · [Release files and checksums](https://github.com/Bu11t0N/Moth-Desktop/releases/tag/v0.4.3)
 
 ## What's new in 0.4.3
 
@@ -18,8 +18,7 @@ applications. You need your own server or subscription.
 
 ## Install or upgrade
 
-0.4.3 is a Windows-only release. Download the installer from GitHub to upgrade;
-it is not delivered by the built-in updater. Ubuntu remains on 0.4.1.
+0.4.3 is available for Windows x64 and Ubuntu 24.04 x64. Open Updates in Moth Desktop or download the package for your system from GitHub.
 
 Back up your library with a password before upgrading. Disconnect and quit Moth
 from the tray. Do not remove your existing profile.
@@ -31,7 +30,7 @@ from the tray. Do not remove your existing profile.
   The ZIP has a separate [manual service setup](docs/SERVICE.md); use the full
   installer for in-app updates.
 - **Ubuntu 24.04 x64:** in the download directory, run
-  `sudo apt install ./Moth-0.4.1-linux-x64.deb`. Open Moth Desktop from the app
+  `sudo apt install ./Moth-0.4.3-linux-x64.deb`. Open Moth Desktop from the app
   menu. Requires systemd, systemd-resolved and an unlocked, password-protected
   Secret Service keyring. See [Linux setup](docs/LINUX.md).
 

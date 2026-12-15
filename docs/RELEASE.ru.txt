@@ -6,7 +6,7 @@ Moth Desktop 0.4.3
 - Kept desktop navigation on the left and refreshed the server list and settings.
 - Preserved light, dark and AMOLED themes and English and Russian.
 
-Windows x64 only. Download the installer and run it over the previous version. The in-app updater does not deliver this release. Ubuntu stays on 0.4.1.
+Available for Windows x64 and Ubuntu 24.04 x64. Open Updates in Moth Desktop or download the installer or .deb from this release.
 
 ## Русский
 
@@ -14,4 +14,4 @@ Windows x64 only. Download the installer and run it over the previous version. T
 - Меню осталось слева. Обновлены список серверов и навигация настроек.
 - Сохранены светлая, тёмная и AMOLED-темы, русский и английский языки.
 
-Только Windows x64. Скачайте установщик и запустите поверх предыдущей версии. Через встроенное обновление этот выпуск недоступен. Ubuntu остаётся на 0.4.1.
+Доступно для Windows x64 и Ubuntu 24.04 x64. Откройте «Обновления» в Moth Desktop или скачайте установщик или .deb из этого релиза.
